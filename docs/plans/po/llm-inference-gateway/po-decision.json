@@ -1,0 +1,485 @@
+{
+  "meta": {
+    "step": "po-decision",
+    "slug": "llm-inference-gateway",
+    "mode": "full",
+    "mode_reason": "Kế thừa po-thinking.json (meta.mode = full).",
+    "version": 7,
+    "created_at": "2026-11-28",
+    "updated_at": "2026-11-28",
+    "status": "ready_for_tester_scan",
+    "inputs": [
+      { "path": "docs/plans/po/llm-inference-gateway/po-thinking.json", "sha": "d1e670f944cbe1eea51ea3b9de9226b3ad4d14f3" },
+      { "path": "docs/plans/po/llm-inference-gateway/tester-scan.json", "sha": "5574ea35d1e73e7cc319904d93802156d9bb6d6e" }
+    ],
+    "validated": "tool"
+  },
+  "owner_view": {
+    "decision_needed": "Duyệt: (1) làm đủ 6 module theo lộ trình của bạn, mỗi module có cổng số đo (O2 trong po-thinking); (2) phạm vi trong/ngoài, trong đó M6 gồm Terraform + AWS + Helm + ArgoCD + pipeline GitHub có scan Trivy/CVE; (3) bộ metric M-1…M-11 với target đã chốt; (4) các quy tắc nghiệp vụ BR-11…BR-21. Riêng 5 quy tắc từ vòng soát tester-scan 1 (BR-15 kỳ quota, BR-17 mã lỗi, BR-18 Idempotency-Key và stream đứt, BR-19 đối soát độc lập, BR-21 tự destroy AWS) được áp theo đề xuất của AI vì bạn bảo 'tiếp tục'. Hãy xác nhận hoặc đổi chúng ở CỔNG 1. Bốn quyết định ở vòng soát 2–3 đã được bạn chốt trực tiếp: request đang bay lúc crash không tính tiền (crashed_in_flight + backfill thủ công), Idempotency-Key gửi lại thì trả 409, Postgres sập thì fail-closed (503), request thất bại trước khi sinh token thì giải phóng Idempotency-Key, request chết giữa chừng thì giải phóng key theo heartbeat và backfill dùng key gốc.",
+    "deadline": "Trước khi bắt đầu tuần 1. Không có hạn cứng vì chưa có hạn nộp đơn (po-thinking Q5).",
+    "executive_summary": {
+      "problem": "Bạn cần bằng chứng công khai, đo được, cho ba năng lực: hệ phân tán chịu tải, tiền tệ chính xác (ledger), và đo hiệu năng inference. Mục tiêu là ứng tuyển song song Grab (Payments) và NVIDIA (NIM) ở cấp Senior. Hiện repo chỉ có khung thư mục trống.",
+      "solution": "LLM Inference Gateway OpenAI-compatible bằng Go, gồm 6 module theo thứ tự: M1 gateway & routing → M2 rate limit & quota (Redis HA bằng Sentinel/Multi-AZ, có chế độ suy giảm cục bộ) → M3 sổ cái double-entry + Outbox/Kafka + đối soát độc lập ba phía → M5 benchmark Python + CI hằng đêm + pprof → M4 semantic cache → M6 Terraform + AWS (tự destroy theo TTL) + Helm + ArgoCD, KEDA, chaos, pipeline GitHub (build, test, Trivy scan CVE/IaC/secret, push image). Module sau chỉ bắt đầu khi README đã có số đo và cách đo của module trước. AI dựng khung, interface, test và docker compose; bạn tự viết lõi.",
+      "benefit": "README và CV có đủ các con số đo thật kèm phương pháp tái lập được: overhead p99 và req/s, thời gian failover của backend và Redis, drift sổ cái = 0 và 0 request đã phục vụ mà không có giao dịch, % token tiết kiệm nhờ cache, % CPU giảm sau pprof, TTFT/ITL so vLLM với NIM. Thêm hai thứ cho phần vận hành Senior: pipeline supply-chain có cổng bảo mật, và hạ tầng AWS dựng/xoá bằng một lệnh, có tự huỷ. Design doc 8 trang làm kịch bản system design.",
+      "cost_effort": "Thời gian: nhịp mục tiêu 12 tuần × ~6 giờ. Terraform/AWS là phần bạn cần học thêm nên M6 có thể dài hơn; mốc thu phạm vi ở khoảng tuần 18. Tiền: GPU thuê ≤ 100 USD; AWS ≤ 50 USD tổng (đã xác nhận). EKS tốn 0,10 USD/giờ/cluster, nên môi trường chỉ dựng theo buổi và tự destroy sau 6 giờ. Hạ tầng local và GitHub Actions cho repo công khai miễn phí. Nhân lực: 1 người + AI."
+    },
+    "why_this_option": "So với O3 (chỉ làm lõi M1, M2, M3, M5): O2 có thêm số đo cache và phần vận hành (AWS + supply-chain) mà tin tuyển NIM và vị trí Senior đòi hỏi. O2 cũng đi qua đúng các mốc của O3 trước. So với O1 (tái dùng LiteLLM/Envoy): O1 rẻ hơn nhưng mất câu chuyện ledger/limiter tự thiết kế cho Grab. Xem po-thinking.recommendation.",
+    "refs_from_thinking": {
+      "five_w_changed": "where: M6 đổi từ 'K8s local kind/k3d' sang 'Terraform + AWS (EKS hoặc tương đương) + Helm + ArgoCD'. kind/k3d vẫn dùng cho dev hằng ngày và CI. Repo công khai trên GitHub, CI bằng GitHub Actions. Lý do: người dùng chọn ở po-decision Q4 (2026-11-28). who: cấp bậc nhắm tới là Senior (Q6).",
+      "three_factors_changed": "lowest_cost: thêm chi phí AWS chưa có trong po-thinking. Vẫn đạt nhờ ngân sách ≤ 50 USD đã xác nhận, môi trường theo buổi có TTL tự destroy, cảnh báo ngân sách và kiểm destroy sạch bằng API (AC-34, AC-35, AC-50). project_fit: Terraform/AWS là kỹ năng người dùng cần học thêm, làm giả định A2 của po-thinking yếu đi ở riêng M6."
+    },
+    "scope": {
+      "in": [
+        "M1 — API OpenAI-compatible (/v1/chat/completions stream và non-stream, /v1/models); adapter chung cho vLLM, Ollama, NIM; streaming SSE có keep-alive; định tuyến theo độ trễ/độ dài hàng đợi; retry; circuit breaker; backpressure; giới hạn kích thước body; bảng mã lỗi chuẩn (BR-17); header x-request-id; Idempotency-Key tuỳ chọn; tracing OpenTelemetry → Prometheus/Grafana.",
+        "M2 — Tenant định danh bằng API key tĩnh, gắn với gói subscription có hạn mức token theo kỳ tháng lịch UTC; token bucket theo request và theo token chạy trên Redis Lua; khoá Redis dùng hash tag theo tenant để chạy được trên cả Sentinel lẫn Cluster; Redis HA (Sentinel ở local, ElastiCache Multi-AZ hoặc Sentinel trong cluster ở AWS); chế độ suy giảm bằng limiter cục bộ khi Redis không truy cập được; vượt hạn mức tối đa 10%; header x-quota-*; chia công bằng giữa tenant.",
+        "M3 — Bản ghi request bắt đầu + usage event cho mỗi request; Outbox → Kafka; consumer idempotent; ledger Postgres double-entry, append-only, đơn vị micro-credit; tính tiền vượt hạn mức, cache hit theo tỉ lệ cấu hình và stream bị đứt; job đối soát hằng ngày ba phía (access log / bản ghi bắt đầu ↔ outbox ↔ ledger).",
+        "M5 — Harness benchmark Python đo TTFT, ITL, throughput theo mức tải; so backend và cấu hình batching; CI hằng đêm phát hiện tụt hiệu năng có kiểm soát báo giả; tối ưu bằng pprof kèm flamegraph trước/sau; 2–4 buổi GPU thuê so vLLM với NIM self-host.",
+        "M4 — Semantic cache: embedding + pgvector, ngưỡng tương đồng, cách ly theo tenant, TTL; tính tiền cache hit theo tỉ lệ cấu hình (mặc định 10%); đo token tiết kiệm, tỉ lệ request đủ điều kiện cache và tỉ lệ trả lời sai do cache.",
+        "M6 — Terraform dựng môi trường AWS (mạng, cluster K8s, registry, cảnh báo ngân sách) theo buổi, có TTL tự destroy; Helm chart; ArgoCD; KEDA scale backend theo độ dài hàng đợi; chaos test tắt pod backend và node Redis; SLO + cảnh báo. Pipeline GitHub Actions: build, test, Trivy scan (lỗ hổng image/CVE, cấu hình sai trong Helm/Terraform, secret), push image có tag theo commit.",
+        "Tài liệu: README tiếng Anh (bài toán → kiến trúc → ADR → biểu đồ benchmark → demo một lệnh), design doc tiếng Anh ~8 trang cấp Senior, 2 blog tiếng Anh, video demo, runbook tra cứu theo request id."
+      ],
+      "out": [
+        "Giao diện người dùng cầu kỳ — chỉ dùng Grafana và API (nguyên tắc của bạn).",
+        "Tự train hoặc fine-tune model (nguyên tắc của bạn).",
+        "Thanh toán bằng tiền thật, quy đổi credit sang tiền thật hoặc cổng thanh toán — ledger chỉ ghi micro-credit nội bộ.",
+        "Xác thực OAuth/SSO, quản lý user, tự đăng ký tenant, trang quản lý gói subscription — gói và API key cấu hình tĩnh; tenant chỉ thấy mức dùng qua header x-quota-*.",
+        "Môi trường AWS chạy liên tục, production thật, multi-region, phục vụ người dùng thật.",
+        "Dùng OLAP (ClickHouse…) làm bộ đếm rate limit dự phòng — xem đánh giá ở Q1.",
+        "Các provider đóng (OpenAI, Anthropic…) làm backend.",
+        "PR vào repo NVIDIA (k8s-device-plugin, gpu-operator) — việc riêng, không theo dõi trong chuỗi này.",
+        "Lịch LeetCode và chia thời gian 60/40 — ràng buộc của bạn, không phải sản phẩm."
+      ]
+    },
+    "risks": [
+      { "risk": "Câu 'không mất request khi backend chết' không đúng tuyệt đối với stream đang chạy: token đã gửi cho client thì không phát lại trong suốt được.", "if_wrong": "Nếu ghi như vậy vào CV, người phỏng vấn sẽ bắt lỗi. Proposal chỉ cam kết không mất request chưa bắt đầu stream; stream đang chạy nhận sự kiện lỗi định dạng chuẩn và được đếm riêng (BR-9, AC-6)." },
+      { "risk": "BR-19 thêm hai lần ghi Postgres vào mỗi request: bản ghi bắt đầu nằm trước lúc gọi backend (cộng thẳng vào TTFT), và usage vào outbox trước [DONE].", "if_wrong": "p99 overhead của M-1 và TTFT có thể vượt 5 ms. M-1 đo ba bản (không ghi; chỉ bản ghi bắt đầu; cả hai) kèm TTFT; README ghi đánh đổi. Nếu vượt, tech lead chọn cách đạt cùng bảo đảm (vd ghi bản ghi bắt đầu song song với lúc gọi backend, ghi theo lô)." },
+      { "risk": "Fail-closed khi Postgres sập (BR-19): client bị gián đoạn dù backend GPU vẫn khoẻ.", "if_wrong": "Khả dụng của gateway phụ thuộc Postgres. Chấp nhận có chủ đích để giữ toàn vẹn tiền; giảm bằng Postgres HA (tech lead chọn) và đo bằng AC-52. Design doc ghi ADR so với lựa chọn fail-open của Redis." },
+      { "risk": "Request đang bay lúc gateway crash (crashed_in_flight) không được tính tiền tự động.", "if_wrong": "Tenant có thể dùng không mất tiền cho một số ít request mỗi lần crash. Được phân loại và đếm riêng trong M-3, operator bù bằng backfill; README ghi rõ giới hạn." },
+      { "risk": "GitHub có thể tắt workflow theo lịch sau thời gian dài repo không hoạt động, làm mất lưới an toàn tự destroy.", "if_wrong": "Môi trường quên destroy chạy tiếp. Có cảnh báo dự phòng qua kênh không phụ thuộc GitHub (AWS EventBridge + SNS hoặc Budgets) khi còn tài nguyên mang tag dự án quá 48 giờ (AC-50c)." },
+      { "risk": "Redis Sentinel: mặc định down-after-milliseconds = 30 s; replication bất đồng bộ nên Redis không bảo đảm giữ write đã xác nhận khi failover. Vài lần trừ bucket ngay trước failover có thể mất, gây chấp nhận dư.", "if_wrong": "Nếu không chỉnh, failover Redis mất hơn 30 s và chế độ suy giảm phải gánh lâu. Phải chỉnh down-after (vd 5 s) và đo (AC-29). Lượng chấp nhận dư được giới hạn bởi biên 10% (BR-11), còn ledger là nguồn sự thật để tính tiền (nguồn: redis.io Sentinel docs)." },
+      { "risk": "Chi phí AWS vượt dự kiến nếu quên destroy (EKS 0,10 USD/giờ cho control plane, chưa tính node, NAT gateway, load balancer, dịch vụ managed); AWS Budgets chỉ báo, không dừng chi tiêu.", "if_wrong": "Có thể mất vài USD mỗi đêm. Kiểm soát bằng TTL tự destroy (AC-50), kiểm destroy bằng API ngay cuối buổi (AC-35), cảnh báo ngân sách qua 2 kênh (AC-34)." },
+      { "risk": "Workflow tự destroy cần quyền AWS từ GitHub Actions (OIDC). Repo công khai làm tăng rủi ro nếu cấu hình sai trust policy.", "if_wrong": "Workflow ngoài repo có thể dùng quyền này. Trust policy chỉ cho đúng repo và nhánh chính, role chỉ đủ quyền destroy theo tag; security-scan sẽ soát." },
+      { "risk": "Terraform/AWS là kỹ năng cần học thêm.", "if_wrong": "M6 kéo dài. Nằm cuối lộ trình nên không chặn số đo lõi; nếu tới khoảng tuần 18 vẫn chưa xong thì thu M6 về kind + pipeline GitHub, chưa làm AWS." },
+      { "risk": "Không có hạn chót nên dễ kéo dài.", "if_wrong": "Cổng số đo, điểm kiểm tuần 4 và tuần 9, mốc thu phạm vi ở khoảng tuần 18 (po-thinking.recommendation.stop_or_rollback)." },
+      { "risk": "So sánh overhead với LiteLLM/Bifrost và vLLM với NIM không công bằng.", "if_wrong": "Phản tác dụng khi bị hỏi. Mọi số phải ghi phần cứng, phiên bản, payload, mức tải, và commit dữ liệu thô (BR-8)." },
+      { "risk": "Semantic cache ít trúng trên tải thật vì client thường để temperature mặc định > 0.", "if_wrong": "Con số tiết kiệm bị hiểu sai là hiệu quả trên mọi tải. M-4 báo kèm tỉ lệ request đủ điều kiện cache." },
+      { "risk": "Chạy Kafka, Postgres, Redis Sentinel (3 node), Ollama, Prometheus và kind cùng lúc trên một laptop có thể thiếu RAM/CPU, làm sai số đo.", "if_wrong": "Đo gateway với mock backend cố định độ trễ; profile demo mặc định dùng mock và Redis đơn; benchmark nặng chạy trên GPU thuê hoặc AWS." },
+      { "risk": "Repo công khai: lộ secret (AWS key, NGC key) qua commit hoặc log CI.", "if_wrong": "Mất tiền hoặc bị lạm dụng tài khoản. Pipeline có secret scan (AC-31); CI dùng OIDC tới AWS thay cho access key dài hạn." }
+    ],
+    "rollback": "Đây là project cá nhân mới, không có hệ thống cũ cần quay lại. Rollback ở mức phạm vi: (1) mỗi module sau M1 bật/tắt được bằng cấu hình (limiter, ledger publisher, cache), để tắt một module mà gateway vẫn chạy — tech lead chi tiết hoá; (2) môi trường AWS xoá được hoàn toàn bằng terraform destroy, và tự destroy khi quá TTL (AC-35, AC-50); (3) nếu tới khoảng tuần 18 chưa xong M5 thì thu phạm vi về O3: bỏ M4, M6 chỉ giữ kind + pipeline GitHub.",
+    "exceptions": []
+  },
+  "spec": {
+    "problem": "Chưa có bằng chứng đo được cho năng lực hệ phân tán, ledger chính xác và đo hiệu năng inference ở cấp Senior. Repo trống. Xem po-thinking.problem.",
+    "goal": "Xây gateway và sổ cái theo 6 module. Mỗi module có số đo thật và phương pháp tái lập được trong README trước khi sang module sau. Kết thúc với README, design doc ~8 trang, pipeline có cổng bảo mật, hạ tầng AWS dựng/xoá bằng một lệnh và demo một lệnh, dùng được cho hồ sơ ứng tuyển Senior ở Grab và NVIDIA.",
+    "metrics": [
+      { "id": "M-1", "name": "Overhead độ trễ và thông lượng của gateway", "definition": "Độ trễ p99 gateway thêm vào = p99(client → gateway → mock backend) − p99(client → mock backend trực tiếp), cùng tải. Thông lượng = req/s bền vững với error rate 0%.", "baseline": "Chưa đo. Đo baseline bằng gọi thẳng mock backend có độ trễ cố định 50 ms.", "target": "p99 thêm vào ≤ 5 ms ở 1000 req/s trong 5 phút, error 0%; README ghi thêm mức req/s tối đa đạt được. Từ M3 trở đi báo ba bản: (1) không ghi DB; (2) chỉ bản ghi request bắt đầu; (3) bản ghi bắt đầu + outbox trước [DONE] (BR-19), mỗi bản kèm p99 overhead và TTFT p99 thêm vào.", "measure": "k6 trên cùng máy, mock backend Go trả SSE cố định; ghi phần cứng, phiên bản, payload.", "when": "Cuối M1 (điểm kiểm tuần 4); đo lại sau M2 (khi đã bật limiter), sau M3 (ghi outbox) và sau pprof.", "trace": "po-thinking.problem.measured_by (X req/s & p99 thêm < Y ms); target do người dùng chốt (po-decision Q5)" },
+      { "id": "M-2", "name": "Thời gian failover của backend", "definition": "Thời gian từ lúc một backend chết tới lúc 100% request mới được chuyển sang backend khoẻ; số request thất bại trong lớp 'chưa bắt đầu stream'.", "baseline": "Chưa đo.", "target": "≤ 3 s; 0 request thất bại trong lớp chưa bắt đầu stream ở 200 req/s.", "measure": "Kill tiến trình/container backend giữa bài tải k6; đọc log và trace theo mốc thời gian.", "when": "Cuối M2 (tuần 4); lặp lại bằng chaos test ở M6.", "trace": "po-thinking.problem.measured_by (failover < Z s không mất request); target do người dùng chốt (Q5)" },
+      { "id": "M-3", "name": "Độ chênh sổ cái và request mất dấu", "definition": "(a) Hiệu giữa tổng token và tổng micro-credit của outbox và của ledger sau đối soát. (b) Request mất dấu = số response hoàn tất ghi ở nguồn độc lập (access log / bản ghi request bắt đầu) mà không có giao dịch ledger tương ứng, chia cho tổng số response hoàn tất.", "baseline": "Chưa đo.", "target": "(a) Chênh = 0 token và 0 micro-credit trên ≥ 1 triệu event, có chèn 5% bản trùng và làm consumer crash giữa batch. (b) Trong bài tải end-to-end ≥ 100.000 request qua gateway thật, có kill -9 gateway 3 lần giữa tải, báo riêng hai số: 'mất dấu chưa phân loại' = 0, và 'crashed_in_flight' (đếm và liệt kê, không tính là mất dấu, BR-19).", "measure": "Bộ sinh tải usage event cho (a); bài tải k6 qua gateway thật + job đối soát ba phía cho (b); báo cáo đối soát được commit.", "when": "Cuối M3.", "trace": "po-thinking.problem.measured_by (drift = 0 trên N triệu event); tester-scan U-9" },
+      { "id": "M-4", "name": "Token tiết kiệm nhờ semantic cache và mức giảm chất lượng", "definition": "Tiết kiệm backend = token backend không phải sinh nhờ cache hit / tổng token khi không có cache, trên cùng bộ prompt. Tiết kiệm của tenant = 1 − (micro-credit tenant trả khi có cache / khi không có cache), với tỉ lệ tính tiền cache hit đang cấu hình. Sai do cache = tỉ lệ cache hit trả lời không khớp ý prompt (theo nhãn bộ đánh giá). Tỉ lệ đủ điều kiện = số request qua được chính sách cache (vd temperature = 0) / tổng request.", "baseline": "0% (chưa có cache).", "target": "Ở ngưỡng được chọn: tiết kiệm backend ≥ 20% với tỉ lệ sai do cache ≤ 2%, tính trên các request đủ điều kiện; báo cáo đường cong ở ≥ 3 ngưỡng; báo cáo cả tiết kiệm của tenant ở tỉ lệ 10% và tỉ lệ đủ điều kiện.", "measure": "Bộ prompt có cặp diễn đạt lại đã gắn nhãn, ≥ 500 cặp; nguồn bộ dữ liệu do tech lead chọn.", "when": "Cuối M4.", "trace": "po-thinking.problem.measured_by (cache giảm N% token); quy tắc tính tiền cache hit (Q3); tester-scan U-8" },
+      { "id": "M-5", "name": "TTFT, ITL, throughput theo mức tải và backend", "definition": "TTFT = thời gian từ gửi tới nhận token đầu tiên không rỗng. ITL = (e2e − TTFT)/(output_tokens − 1), theo định nghĩa GenAI-Perf/AIPerf. Throughput = output token/s. Báo cáo p50/p90/p99 ở các mức đồng thời {1, 8, 32, 64}.", "baseline": "Chưa đo.", "target": "Trung vị 3 lần chạy của harness khớp trung vị 3 lần chạy GenAI-Perf/AIPerf trong ±5%; có bảng vLLM vs NIM trên cùng GPU và model với ≥ 3 cấu hình batching.", "measure": "Harness Python; đối chiếu bằng GenAI-Perf/AIPerf; GPU thuê.", "when": "Cuối M5 (điểm kiểm tuần 9) và các buổi GPU.", "trace": "po-thinking.market (GenAI-Perf/AIPerf); mô tả module 5 của người dùng" },
+      { "id": "M-6", "name": "Phát hiện tụt hiệu năng hằng đêm", "definition": "Mỗi kịch bản chạy 3 lần, lấy trung vị. Lần chạy bị đánh dấu tụt khi p99 overhead tăng > max(10%, 1 ms), hoặc TTFT p50 tăng > 10%, so với trung vị 7 đêm gần nhất. Tỉ lệ báo giả = số đêm bị đánh dấu tụt khi không có thay đổi hiệu năng.", "baseline": "Chưa có CI.", "target": "14 đêm không chèn lỗi → ≤ 1 báo giả; chèn 20 ms → báo ở đêm đầu; chèn 1,5 ms vào đường nóng → báo trong ≤ 3 đêm.", "measure": "Workflow CI hằng đêm + thí nghiệm chèn độ trễ.", "when": "Cuối M5.", "trace": "Mô tả module 5 của người dùng (CI hằng đêm phát hiện tụt hiệu năng); tester-scan U-11" },
+      { "id": "M-7", "name": "CPU giảm sau tối ưu pprof", "definition": "CPU giây trên 1000 request ở cùng mức tải, trước và sau tối ưu.", "baseline": "Đo ở đầu M5 trên bản gateway đã có M1–M3.", "target": "Giảm ≥ 20%, flamegraph trước/sau được commit.", "measure": "pprof CPU profile 60 s dưới tải k6 cố định.", "when": "M5.", "trace": "po-thinking.problem.measured_by (CPU giảm M% sau pprof); target do người dùng chốt (Q5)" },
+      { "id": "M-8", "name": "Độ chính xác rate limit phân tán và chế độ suy giảm", "definition": "Số request/token được chấp nhận so với giới hạn cấu hình của tenant, khi tải chia cho ≥ 3 replica gateway. Đo ở ba chế độ: Redis bình thường, đang failover, mất hẳn Redis. Tỉ lệ từ chối oan = số 429 trả cho tenant đang gửi ≤ 80% giới hạn / tổng request của tenant đó.", "baseline": "Chưa đo.", "target": "Bình thường: chấp nhận ≤ giới hạn × 1,01 + burst. Failover và mất Redis: chấp nhận ≤ giới hạn × 1,10, từ chối oan ≤ 5%. Tenant ồn ào gửi gấp 10 lần giới hạn không làm p99 của tenant khác tăng quá 10%.", "measure": "k6 với nhiều tenant, 3 replica gateway, Redis Sentinel 1 primary + 2 replica + 3 sentinel.", "when": "Cuối M2.", "trace": "Mô tả module 2 của người dùng; quy tắc Redis HA (Q1) và biên vượt 10% (Q2); tester-scan U-5" },
+      { "id": "M-9", "name": "Tự scale và chịu lỗi trên K8s", "definition": "Thời gian KEDA tăng replica backend khi độ dài hàng đợi vượt ngưỡng; số request thất bại và thời gian hồi phục khi tắt pod backend; tuân thủ SLO.", "baseline": "Chưa có K8s.", "target": "Scale backend từ 2 lên ≥ 3 replica trong ≤ 90 s sau khi hàng đợi vượt ngưỡng, giảm về 2 trong ≤ 10 phút sau khi hết tải; tắt 1 pod backend ở 200 req/s: 0 thất bại ở lớp chưa bắt đầu stream, hồi phục ≤ 30 s.", "measure": "Kịch bản chaos trên kind (hằng ngày) và trên AWS (buổi demo) + Prometheus.", "when": "Cuối M6.", "trace": "Mô tả module 6 của người dùng (KEDA, chaos test, SLO); hướng AWS (Q4); tester-scan testability AC-25" },
+      { "id": "M-10", "name": "Demo một lệnh", "definition": "Thời gian từ clone repo trên máy sạch có Docker tới lúc thấy một request stream thành công và bút toán tương ứng trong ledger, ở profile demo mặc định (mock backend, Redis đơn, không tải model).", "baseline": "Chưa có.", "target": "Một lệnh, ≤ 10 phút với 8 GB RAM dành cho Docker, chạy được trên Windows 11 (Docker Desktop/WSL2), macOS, Ubuntu; báo lỗi tiền kiểm trong ≤ 30 s nếu thiếu điều kiện.", "measure": "Chạy trên máy/VM sạch của cả 3 hệ điều hành, bấm giờ.", "when": "Cuối M3 (bản đầu); cập nhật cuối dự án.", "trace": "Mục 'Cách trình bày' của người dùng (chạy demo bằng một lệnh); tester-scan U-12" },
+      { "id": "M-11", "name": "Chi phí AWS", "definition": "Tổng chi AWS thực tế của dự án (theo Cost Explorer) và chi phí mỗi buổi dựng môi trường.", "baseline": "0 USD.", "target": "Tổng ≤ 50 USD; 0 tài nguyên tính tiền còn lại ngay sau mỗi buổi destroy (kiểm bằng API); không môi trường nào sống quá TTL + 1 giờ; cảnh báo ngân sách ở 25 USD thực tế, 40 USD thực tế và 100% dự báo.", "measure": "Script kiểm tài nguyên theo tag + AWS Budgets; Cost Explorer xác nhận phụ sau 24 giờ.", "when": "Sau mỗi buổi AWS và cuối M6.", "trace": "Hướng AWS do người dùng chọn (Q4); ngân sách Q7; tester-scan U-13" }
+    ],
+    "use_cases": [
+      { "id": "UC-1", "actor": "Client ứng dụng của một tenant (dùng SDK OpenAI)", "trigger": "Gửi POST /v1/chat/completions (stream hoặc không) hoặc GET /v1/models tới gateway với API key của tenant", "preconditions": ["Ít nhất 1 backend khoẻ phục vụ model được yêu cầu"], "main_flow": ["Gateway gán x-request-id, kiểm kích thước body, xác thực API key, xác định tenant và gói", "Ghi bản ghi request bắt đầu (BR-19)", "Kiểm rate limit/quota (UC-3)", "Kiểm semantic cache nếu bật (UC-6)", "Router chọn backend (UC-2)", "Chuyển tiếp request qua adapter OpenAI chung", "Stream từng chunk SSE về client ngay khi nhận, không gom lại; gửi SSE comment keep-alive khi im lặng", "Lấy số token usage, ghi usage event vào outbox, rồi gửi [DONE] (BR-19)", "Ghi trace OTel cho toàn bộ hành trình"], "alt_flows": ["Key sai/thiếu → 401 invalid_api_key; gói hết hiệu lực → 403 subscription_expired; body hỏng → 400; model lạ → 404 model_not_found; body quá lớn → 413 (BR-17)", "Prompt vượt context window của backend → chuyển lỗi 400 của backend theo định dạng OpenAI, không tính tiền", "Client ngắt kết nối giữa stream → huỷ request tới backend, tính tiền theo token đã sinh", "Request có Idempotency-Key đã bị dùng (request trước của cùng tenant đã sinh token) → 409 idempotency_replayed nếu body giống, 422 idempotency_key_reuse nếu body khác; request trước cùng key còn đang chạy → 409 idempotency_in_progress; request trước cùng key bị từ chối hoặc lỗi trước khi sinh token → key đã được giải phóng, request mới được phục vụ bình thường. Các ca 409/422 không gọi backend, không trừ quota, không tạo giao dịch (BR-18)", "Postgres không ghi được bản ghi bắt đầu → 503 ledger_unavailable kèm Retry-After, không gọi backend (fail-closed, BR-19)", "Request không stream → trả JSON một lần, cùng định dạng OpenAI"], "postconditions": ["Client nhận phản hồi đúng định dạng OpenAI, kèm x-request-id", "Có đúng 1 usage event cho request tính tiền", "Có trace với span gateway và backend"], "trace": "po-thinking.five_w.what; mô tả module 1 của người dùng; tester-scan U-2, U-7, U-9, U-14, U-15" },
+      { "id": "UC-2", "actor": "Router của gateway", "trigger": "Có request cần chọn backend, hoặc backend đổi trạng thái (chậm, chết, hồi phục)", "preconditions": ["Có ≥ 2 backend cấu hình cho cùng model"], "main_flow": ["Đọc độ trễ gần đây và độ dài hàng đợi của từng backend", "Chọn backend tốt nhất theo chính sách", "Nếu lỗi trước khi bắt đầu stream → retry sang backend khác trong giới hạn retry", "Circuit breaker mở khi tỉ lệ lỗi vượt ngưỡng, half-open để thử hồi phục"], "alt_flows": ["Tất cả backend chết → trả 503 upstream_unavailable nhanh với body lỗi kiểu OpenAI", "Số request đang xử lý vượt giới hạn (backpressure) → từ chối nhanh với 503 overloaded + Retry-After thay vì xếp hàng vô hạn", "Backend chết khi đang stream → gửi đúng 1 sự kiện lỗi SSE code stream_interrupted và đóng stream, đếm vào lớp 'mid-stream', event usage gắn cờ interrupted"], "postconditions": ["Request được phục vụ bởi backend khoẻ hoặc bị từ chối có kiểm soát", "Trạng thái circuit breaker hiện trên metrics"], "trace": "po-thinking.problem.measured_by (failover); mô tả module 1 của người dùng; tester-scan U-6" },
+      { "id": "UC-3", "actor": "Tenant gửi request; bộ rate limiter", "trigger": "Mỗi request tới gateway; đặc biệt khi bucket cạn, hạn mức gói sắp hết, qua ranh giới kỳ, hoặc Redis gặp sự cố", "preconditions": ["Tenant có cấu hình giới hạn request/s, token/phút và gói subscription với hạn mức token T theo kỳ (mặc định 1 tháng lịch UTC, BR-15)", "Redis chạy HA: Sentinel (1 primary + 2 replica + 3 sentinel) ở local, ElastiCache Multi-AZ hoặc Sentinel trong cluster ở AWS"], "main_flow": ["Gateway gọi script Redis Lua kiểm và trừ bucket một cách nguyên tử; mọi khoá của một tenant dùng chung hash tag {tenant}", "Với token: giữ chỗ theo prompt + max_tokens (thiếu max_tokens thì dùng mặc định của model), hoàn trả phần thừa sau khi xong", "Dùng tới T thì vẫn phục vụ, ghi phần vượt; chặn cứng ở 1,1 × T", "Mọi response thành công có header x-quota-used-tokens, x-quota-limit-tokens, x-quota-overage-tokens", "Hết giới hạn → trả 429 với error.code phân biệt và Retry-After theo loại (BR-17)"], "alt_flows": ["Redis primary chết → Sentinel/Multi-AZ đề bạt replica; trong lúc chuyển, gateway dùng limiter cục bộ và tự kết nối lại primary mới", "Mất hẳn Redis → chế độ suy giảm: mỗi replica dùng token bucket trong bộ nhớ với giới hạn tenant / N, N lấy từ service discovery và cập nhật khi số replica đổi; phát metric và log cảnh báo; quota theo kỳ được ledger kiểm lại sau", "Redis hồi phục → quay về limiter phân tán", "Qua 00:00 UTC ngày 1 → bộ đếm kỳ mới bắt đầu từ 0", "Tenant ồn ào → chỉ tenant đó bị 429; tenant khác giữ độ trễ"], "postconditions": ["Không tenant nào dùng quá giới hạn theo M-8", "Request bị từ chối không phát usage event tính tiền"], "trace": "Mô tả module 2 của người dùng; Q1, Q2; tester-scan U-1, U-3, U-4, U-5" },
+      { "id": "UC-4", "actor": "Gateway (bên phát), consumer ledger", "trigger": "Request hoàn tất, hoặc bị ngắt sau khi đã sinh token, hoặc được trả từ cache", "preconditions": ["Có bảng giá micro-credit/1.000 token theo model, có phiên bản (BR-6, BR-16)", "Có cấu hình tỉ lệ tính tiền cache hit và giá vượt hạn mức"], "main_flow": ["Gateway ghi usage event vào outbox trước khi gửi [DONE], với idempotency key = Idempotency-Key của client nếu có, nếu không thì = request id; event có loại (backend / cache_hit), cờ vượt hạn mức, cờ interrupted và kỳ quota", "Relay đọc outbox và publish lên Kafka", "Consumer nhận event, kiểm idempotency key bằng unique index trong DB", "Ghi một giao dịch double-entry (nợ tài khoản tenant, có tài khoản doanh thu nền tảng) bằng micro-credit nguyên, phiên bản giá và tỉ lệ cache đã dùng", "Commit offset sau khi ghi DB thành công"], "alt_flows": ["Event trùng (Kafka giao lại, hoặc client gửi lại cùng Idempotency-Key) → bỏ qua, không ghi lần hai", "Consumer crash giữa batch → khởi động lại, xử lý lại, không trùng", "Kafka không truy cập được → event nằm lại outbox, gửi bù khi Kafka hồi phục", "Gateway crash trước khi ghi outbox → bản ghi bắt đầu kẹt ở trạng thái started; khi instance tạo nó mất heartbeat 60 s (hoặc tuổi vượt thời gian stream tối đa + 5 phút), đối soát phân loại crashed_in_flight, không tính tiền tự động; operator có thể bù bằng lệnh backfill (UC-5, BR-19)", "Operator miễn giảm cho stream interrupted → lệnh reverse tạo bút toán đảo, không sửa giao dịch cũ (BR-4, AC-51)"], "postconditions": ["Mỗi request tính tiền có đúng 1 giao dịch trong ledger", "Tổng nợ = tổng có cho mỗi giao dịch"], "trace": "po-thinking.current_input.have (thực hành ledger); mô tả module 3 của người dùng; Q2, Q3; tester-scan U-6, U-9, U-10" },
+      { "id": "UC-5", "actor": "Job đối soát (theo lịch)", "trigger": "Hằng ngày, hoặc chạy tay", "preconditions": ["Có bản ghi request bắt đầu/access log, outbox và ledger cho kỳ đối soát"], "main_flow": ["Tổng hợp token và micro-credit theo tenant/model ở outbox và ledger cho kỳ", "So khớp từng event theo idempotency key giữa outbox và ledger", "So khớp bản ghi request bắt đầu với outbox theo trạng thái: completed phải có event; request có event trong outbox luôn được coi là completed; rejected và failed_before_tokens không có event; started mà instance tạo nó mất heartbeat 60 s, hoặc tuổi vượt thời gian stream tối đa cấu hình + 5 phút, được phân loại crashed_in_flight", "Kiểm tenant nào vượt 1,1 × T trong kỳ (có thể xảy ra trong chế độ suy giảm) và liệt kê", "Ghi báo cáo: số request, số event, tổng các phía, danh sách lệch (nếu có)"], "alt_flows": ["Phát hiện lệch → báo cáo liệt kê request/event id lệch và loại lệch (thiếu event, thiếu giao dịch, thừa, sai số tiền, crashed_in_flight); job trả mã 0 nếu mọi lệch đều thuộc loại đã phân loại được mong đợi (crashed_in_flight), mã 1 nếu có lệch chưa phân loại", "Operator chạy lệnh backfill cho một request crashed_in_flight với số token xác định → tạo event bù có idempotency key = idempotency key của request gốc (client key nếu có, nếu không thì request id); nếu key đó đã có giao dịch thì lệnh từ chối 'already billed'; lần đối soát sau không còn liệt kê request đó (ghi là đã giải quyết bằng backfill hoặc bằng retry)", "Event đến trễ qua ranh giới kỳ → xử lý theo cửa sổ trễ cấu hình; kỳ được gán theo thời điểm request kết thúc"], "postconditions": ["Có báo cáo đối soát cho kỳ", "Chênh lệch = 0 và 0 request mất dấu trong điều kiện bình thường (M-3)"], "trace": "Mô tả module 3 của người dùng (đối soát hằng ngày phải ra chênh lệch bằng 0); Q1; tester-scan U-1, U-9" },
+      { "id": "UC-6", "actor": "Gateway với semantic cache", "trigger": "Request tới gateway khi cache đang bật", "preconditions": ["Cache bật cho tenant/model", "Có embedding model và pgvector", "Có cấu hình tỉ lệ tính tiền cache hit (mặc định 0,10) theo tenant/model, TTL (mặc định 7 ngày)"], "main_flow": ["Tính embedding của prompt", "Tìm bản gần nhất trong pgvector chỉ trong phạm vi tenant + model (BR-20)", "Nếu độ tương đồng ≥ ngưỡng và bản lưu chưa hết TTL → trả kết quả đã lưu (JSON hoặc SSE tuỳ stream), header x-cache: HIT, không gọi backend", "Nếu không → gọi backend như UC-1 và lưu kết quả"], "alt_flows": ["Cache/pgvector lỗi → bỏ qua cache, gọi backend bình thường", "Request có temperature > 0 hoặc tham số không cache được → bỏ qua cache theo chính sách cấu hình, đếm vào tỉ lệ không đủ điều kiện", "Operator chạy lệnh xoá cache theo tenant → mọi mục của tenant đó bị xoá"], "postconditions": ["Cache hit được tính tiền theo BR-12", "Số token tiết kiệm và tỉ lệ đủ điều kiện đo được (M-4)"], "trace": "Mô tả module 4 của người dùng; Q3; tester-scan U-8" },
+      { "id": "UC-7", "actor": "Pipeline CI hằng đêm; người dùng trong buổi GPU thuê", "trigger": "Lịch hằng đêm, hoặc chạy tay trên máy GPU thuê", "preconditions": ["Harness benchmark và cấu hình kịch bản tải có trong repo"], "main_flow": ["Dựng gateway + backend (mock hoặc Ollama CPU trên CI; vLLM/NIM trên GPU thuê)", "Chạy mỗi kịch bản tải 3 lần ở các mức đồng thời {1, 8, 32, 64}", "Tính TTFT, ITL, throughput, p99 overhead, lấy trung vị", "So với trung vị 7 đêm gần nhất, đánh dấu tụt theo M-6", "Lưu kết quả thô và biểu đồ vào repo/artifact"], "alt_flows": ["Chạy đối chiếu bằng GenAI-Perf/AIPerf để kiểm độ đúng của harness", "Buổi GPU: so vLLM với NIM cùng GPU, cùng model, ≥ 3 cấu hình batching"], "postconditions": ["Có báo cáo hiệu năng mỗi đêm", "Tụt hiệu năng được đánh dấu với tỉ lệ báo giả trong giới hạn (M-6)"], "trace": "Mô tả module 5 của người dùng; po-thinking.market (GenAI-Perf/AIPerf); tester-scan U-11" },
+      { "id": "UC-8", "actor": "Người vận hành (chính người dùng)", "trigger": "Triển khai stack lên K8s (kind hằng ngày, AWS cho buổi demo), chạy chaos test, theo dõi SLO", "preconditions": ["Có Helm chart, ArgoCD, KEDA; với AWS: môi trường đã dựng bằng Terraform (UC-11)"], "main_flow": ["ArgoCD đồng bộ Helm chart từ repo", "KEDA scale deployment backend theo độ dài hàng đợi (tối thiểu 2 replica)", "Chaos test tắt pod backend và node Redis primary dưới tải", "Prometheus/Grafana hiển thị SLO; cảnh báo kích hoạt khi vi phạm"], "alt_flows": ["Scale không kịp → backpressure trả 503 có kiểm soát (UC-2)", "Stream dài qua load balancer → keep-alive SSE và idle timeout ≥ 300 s giữ kết nối"], "postconditions": ["Có số đo M-9 và dashboard SLO"], "trace": "Mô tả module 6 của người dùng; hướng AWS (Q4); tester-scan U-15" },
+      { "id": "UC-9", "actor": "Người xem repo (recruiter, người phỏng vấn) hoặc chính người dùng trên máy sạch", "trigger": "Clone repo và chạy lệnh demo", "preconditions": ["Máy có Docker (Windows 11 + Docker Desktop/WSL2, macOS, hoặc Ubuntu)"], "main_flow": ["Chạy một lệnh duy nhất ghi ở dòng đầu README", "Tiền kiểm Docker, cổng, RAM", "Stack profile demo (gateway, Redis, Postgres, Kafka, mock backend, Grafana) khởi động", "Script demo gửi một request stream và in ra bút toán ledger có request id khớp", "README tiếng Anh dẫn tới bảng số đo, ADR, design doc, blog"], "alt_flows": ["Thiếu điều kiện (Docker chưa chạy, cổng bận, RAM < 6 GB) → dừng trong ≤ 30 s với thông báo nêu nguyên nhân và cách sửa", "Người xem muốn dọn dẹp → lệnh down xoá container và volume"], "postconditions": ["Người xem thấy hệ chạy thật trong ≤ 10 phút (M-10)"], "trace": "Mục 'Cách trình bày để được mời phỏng vấn' của người dùng; tester-scan U-12, U-16" },
+      { "id": "UC-10", "actor": "Pipeline GitHub Actions", "trigger": "Mở pull request, hoặc merge vào nhánh chính", "preconditions": ["Repo công khai trên GitHub", "Registry image đã cấu hình (GHCR hoặc ECR — tech lead chọn)"], "main_flow": ["Build và chạy test", "Trivy quét image (CVE), cấu hình Helm/Terraform (misconfiguration) và secret", "Chặn khi có lỗ hổng CRITICAL hoặc HIGH đã có bản vá, cấu hình sai mức HIGH trở lên, hoặc secret", "Khi merge vào nhánh chính: push image có tag = commit SHA và cập nhật giá trị image để ArgoCD đồng bộ"], "alt_flows": ["Lỗ hổng chưa có bản vá → không chặn, ghi vào báo cáo và danh sách chấp nhận có lý do + ngày hết hạn"], "postconditions": ["Mọi image trên registry đã qua cổng bảo mật", "Kết quả scan được lưu (SARIF trong tab Security hoặc artifact)"], "trace": "Hướng pipeline do người dùng chọn (Q4: GitHub pipeline scan Trivy + CVE + push docker)" },
+      { "id": "UC-11", "actor": "Người vận hành (chính người dùng); workflow tự destroy", "trigger": "Bắt đầu hoặc kết thúc một buổi làm việc trên AWS; hoặc môi trường quá TTL", "preconditions": ["Tài khoản AWS có AWS Budgets", "State Terraform lưu ở nơi an toàn (tech lead chọn)", "GitHub Actions có role AWS qua OIDC, chỉ đủ quyền destroy theo tag"], "main_flow": ["terraform apply dựng mạng, cluster K8s, registry (nếu dùng ECR), cảnh báo ngân sách, gắn tag dự án và tag expires_at (mặc định now + 6 giờ) lên mọi tài nguyên", "Cài ArgoCD; ArgoCD triển khai stack từ repo", "Chạy demo/chaos/benchmark", "terraform destroy xoá toàn bộ; script kiểm tài nguyên theo tag bằng API"], "alt_flows": ["Còn 30 phút tới expires_at → cảnh báo qua ≥ 1 kênh; operator có thể gia hạn bằng lệnh env extend (tối đa tổng 12 giờ)", "Quên destroy → workflow GitHub Actions chạy theo lịch thấy expires_at đã qua và destroy trong ≤ 1 giờ sau hạn (BR-21)", "Workflow theo lịch không chạy thành công trong 48 giờ khi còn tài nguyên mang tag dự án → cảnh báo qua kênh không phụ thuộc GitHub (AWS EventBridge + SNS hoặc Budgets)", "Destroy lỗi giữa chừng (vd load balancer/ENI do K8s tạo) → script liệt kê tài nguyên sót kèm lệnh xoá; chạy lại được", "Chạm ngưỡng ngân sách → cảnh báo qua 2 kênh; người dùng dừng buổi"], "postconditions": ["Không còn tài nguyên tính tiền sau buổi (M-11)"], "trace": "Hướng Helm + Terraform + AWS do người dùng chọn (Q4); risk chi phí AWS; tester-scan U-13" }
+    ],
+    "acceptance_criteria": [
+      { "id": "AC-1", "uc": "UC-1", "given": "Gateway chạy trước Ollama (model 0,5–1B) và tenant có API key hợp lệ", "when": "Client dùng SDK OpenAI chính thức (Python) gọi chat.completions với stream=true", "then": "Client nhận chuỗi chunk SSE đúng định dạng OpenAI, kết thúc bằng `data: [DONE]`, SDK không báo lỗi parse, nội dung ghép lại khác rỗng", "verify": "test" },
+      { "id": "AC-2", "uc": "UC-1", "given": "Như AC-1, request không stream", "when": "Client gọi chat.completions với stream=false", "then": "Phản hồi là JSON đúng định dạng OpenAI, có trường usage (prompt_tokens, completion_tokens, total_tokens) khớp số token backend báo", "verify": "test" },
+      { "id": "AC-3", "uc": "UC-1", "given": "Một request stream đang nhận token", "when": "Client đóng kết nối giữa chừng", "then": "Gateway huỷ request tới backend trong ≤ 1 s; phát đúng 1 usage event với số token đã sinh thật (không phải max_tokens)", "verify": "test" },
+      { "id": "AC-4", "uc": "UC-1", "given": "Mock backend độ trễ cố định 50 ms, máy đo ghi rõ cấu hình", "when": "k6 chạy 1000 req/s trong 5 phút qua gateway và chạy thẳng tới mock backend", "then": "p99 thêm vào ≤ 5 ms với error 0% (M-1); README ghi số thật và req/s tối đa đạt được; dữ liệu thô được commit", "verify": "metric" },
+      { "id": "AC-5", "uc": "UC-2", "given": "2 backend khoẻ cùng model", "when": "Backend A bị chèn thêm 500 ms độ trễ", "then": "Trong ≤ 30 s, ≥ 80% request mới được định tuyến sang backend B", "verify": "test" },
+      { "id": "AC-6", "uc": "UC-2", "given": "2 backend, tải 200 req/s gồm cả stream và không stream", "when": "Tiến trình backend A bị kill", "then": "Trong ≤ 3 s, 100% request mới đi sang B (M-2); 0 request thất bại ở lớp chưa bắt đầu stream (được retry sang B). Mỗi request đang stream từ A nhận đúng 1 sự kiện `data: {\"error\":{\"message\":\"upstream failed\",\"type\":\"server_error\",\"code\":\"stream_interrupted\"}}` rồi đóng trong ≤ 1 s, không treo; SDK Python ném APIError thay vì trả chuỗi cắt cụt âm thầm; event usage của request đó có cờ interrupted; báo cáo đếm riêng hai lớp", "verify": "test" },
+      { "id": "AC-7", "uc": "UC-2", "given": "Mọi backend của model đều chết", "when": "Client gửi request", "then": "Gateway trả 503 code upstream_unavailable với body lỗi kiểu OpenAI trong ≤ 1 s, không treo kết nối", "verify": "test" },
+      { "id": "AC-8", "uc": "UC-2", "given": "Gateway cấu hình giới hạn N request đang xử lý", "when": "Request thứ N+1 tới khi đang có N request", "then": "Request bị từ chối trong ≤ 10 ms với 503 code overloaded + Retry-After; bộ nhớ gateway không tăng quá 20% so với lúc tải ở mức N trong suốt 5 phút quá tải", "verify": "test" },
+      { "id": "AC-9", "uc": "UC-3", "given": "Tenant có giới hạn 10 request/s (burst 10), tải phân phối ngẫu nhiên cho 3 replica gateway dùng chung Redis Sentinel", "when": "Tenant gửi 20 request/s trong 60 s", "then": "Số request được chấp nhận ≤ 10 × 60 × 1,01 + 10 (M-8); mọi request bị từ chối nhận 429 code rate_limit_exceeded, header Retry-After là số giây nguyên > 0", "verify": "test" },
+      { "id": "AC-10", "uc": "UC-3", "given": "Tenant có gói hạn mức T = 100.000 token/kỳ, đã dùng 105.000", "when": "Tenant gửi request prompt = 500, max_tokens = 8.000 (giữ chỗ 8.500 > phần còn lại 5.000)", "then": "429 code quota_reservation_exceeded trước khi gọi backend; message nêu 'còn 5.000 token, hãy giảm max_tokens', body có remaining_tokens = 5000. Cùng request với max_tokens = 4.000 được phục vụ, phần trên 100.000 ghi là vượt hạn mức (BR-11). Client không gửi max_tokens thì giữ chỗ bằng max_tokens mặc định của model; phần giữ chỗ thừa hoàn trả trong ≤ 1 s sau khi xong. 20 request song song không làm tổng token thực dùng vượt 110.000 ở chế độ Redis bình thường", "verify": "test" },
+      { "id": "AC-11", "uc": "UC-3", "given": "Tenant A gửi gấp 10 lần giới hạn, tenant B gửi trong giới hạn", "when": "Hai tenant chạy đồng thời 5 phút", "then": "Chỉ A nhận 429; p99 độ trễ của B tăng ≤ 10% so với khi chạy một mình (M-8)", "verify": "metric" },
+      { "id": "AC-12", "uc": "UC-3", "given": "3 replica gateway, tenant giới hạn 30 request/s, mọi node Redis (primary, replica, sentinel) bị dừng", "when": "(a) Tenant gửi 60 request/s trong 60 s; (b) tenant gửi 24 request/s phân phối ngẫu nhiên trong 60 s; (c) số replica tăng từ 3 lên 4", "then": "Không request nào chờ Redis quá 1 s. (a) Mỗi replica dùng limiter cục bộ 10 request/s, tổng chấp nhận ≤ 30 × 60 × 1,10, có metric 'chế độ suy giảm' và log cảnh báo. (b) ≥ 95% request được chấp nhận (từ chối oan ≤ 5%). (c) Giới hạn cục bộ mỗi replica đổi sang 7,5 request/s trong ≤ 30 s. Khi Redis chạy lại, gateway quay về limiter phân tán trong ≤ 30 s", "verify": "test" },
+      { "id": "AC-13", "uc": "UC-4", "given": "Giá phiên bản v3 = 150 micro-credit/1.000 token, một request hoàn tất dùng 1.234 token", "when": "Consumer xử lý usage event", "then": "Ledger có đúng 1 giao dịch với idempotency key đúng quy tắc BR-18, gồm ≥ 2 bút toán có tổng nợ = tổng có = ceil(1.234 × 150 / 1.000) = 186 micro-credit, ghi price_version = v3", "verify": "test" },
+      { "id": "AC-14", "uc": "UC-4", "given": "Luồng 100.000 usage event, có chèn 5% bản trùng, consumer bị kill 3 lần giữa batch", "when": "Consumer chạy hết luồng", "then": "Số giao dịch trong ledger = số event duy nhất; không event nào bị tính hai lần hay bị mất", "verify": "test" },
+      { "id": "AC-15", "uc": "UC-4", "given": "Kafka bị dừng 10 phút khi gateway vẫn phục vụ 100 req/s", "when": "Kafka chạy lại", "then": "Mọi event trong outbox được publish, 0 mất; outbox xả hết trong ≤ 5 phút; gateway không trả lỗi cho client vì Kafka dừng", "verify": "test" },
+      { "id": "AC-16", "uc": "UC-5", "given": "(a) ≥ 1.000.000 usage event đã qua luồng AC-14, gồm cả cache_hit, vượt hạn mức và interrupted; (b) bài tải end-to-end ≥ 100.000 request qua gateway thật, kill -9 gateway 3 lần giữa tải", "when": "Chạy job đối soát ba phía", "then": "(a) Chênh outbox ↔ ledger = 0 token và 0 micro-credit. (b) 'Mất dấu chưa phân loại' = 0: mọi bản ghi bắt đầu đều thuộc completed (có giao dịch), rejected, failed_before_tokens, hoặc crashed_in_flight; số crashed_in_flight được báo và liệt kê riêng, không tính là mất dấu (M-3). Job trả mã 0. Báo cáo ghi số request, số event, thời gian chạy và được commit", "verify": "metric" },
+      { "id": "AC-17", "uc": "UC-5", "given": "Dữ liệu đối soát khớp, sau đó cố ý xoá 1 bút toán và sửa số tiền của 1 bút toán khác", "when": "Chạy job đối soát", "then": "Job trả mã lỗi khác 0; báo cáo liệt kê đúng 2 event id với loại lệch 'thiếu giao dịch' và 'sai số tiền'", "verify": "test" },
+      { "id": "AC-18", "uc": "UC-6", "given": "Cache bật với tỉ lệ tính tiền 0,10; prompt P đã được trả lời và lưu, request mới tương đương P' (không stream) có prompt_tokens = 200 và completion_tokens của câu trả lời đã lưu = 300", "when": "Gửi P' có độ tương đồng với P ≥ ngưỡng", "then": "Gateway trả kết quả đã lưu mà không gọi backend (đếm request ở mock backend không đổi); header x-cache: HIT; ledger ghi 1 giao dịch loại cache_hit tính tiền cho ceil(0,10 × 500) = 50 token, kèm tỉ lệ 0,10 và 500 token tiết kiệm", "verify": "test" },
+      { "id": "AC-19", "uc": "UC-6", "given": "Bộ đánh giá ≥ 500 cặp prompt đã gắn nhãn 'cùng ý / khác ý'", "when": "Chạy đánh giá ở ≥ 3 ngưỡng tương đồng", "then": "Báo cáo có tỉ lệ đủ điều kiện, tỉ lệ hit, % token backend tiết kiệm, % micro-credit tenant tiết kiệm ở tỉ lệ 0,10, tỉ lệ sai do cache ở từng ngưỡng; ngưỡng được chọn đạt tiết kiệm backend ≥ 20% với sai ≤ 2% trên request đủ điều kiện (M-4)", "verify": "metric" },
+      { "id": "AC-20", "uc": "UC-6", "given": "pgvector hoặc dịch vụ embedding không truy cập được", "when": "Client gửi request", "then": "Gateway bỏ qua cache và gọi backend; độ trễ thêm do kiểm cache ≤ 50 ms trước khi bỏ qua; không trả lỗi cho client vì cache", "verify": "test" },
+      { "id": "AC-21", "uc": "UC-7", "given": "Workflow CI hằng đêm chạy mỗi kịch bản 3 lần ở mức đồng thời {1, 8, 32, 64}", "when": "Lần chạy hằng đêm hoàn tất", "then": "Có artifact chứa trung vị TTFT p50/p99, ITL p50/p99, throughput và p99 overhead; đánh dấu tụt theo quy tắc M-6. Kiểm độ tin cậy: 14 đêm không chèn lỗi có ≤ 1 báo giả; chèn 20 ms bị báo ở đêm đầu; chèn 1,5 ms vào đường nóng bị báo trong ≤ 3 đêm", "verify": "test" },
+      { "id": "AC-22", "uc": "UC-7", "given": "Cùng kịch bản tải, cùng backend, cùng máy", "when": "Chạy harness 3 lần và GenAI-Perf/AIPerf 3 lần liên tiếp", "then": "Trung vị TTFT p50 và ITL p50 của harness lệch ≤ 5% so với trung vị của GenAI-Perf/AIPerf (M-5)", "verify": "metric" },
+      { "id": "AC-23", "uc": "UC-7", "given": "Máy GPU thuê với vLLM và NIM self-host, cùng model, cùng GPU", "when": "Chạy harness ở ≥ 3 cấu hình batching", "then": "Repo có báo cáo so sánh TTFT/ITL/throughput kèm phần cứng, phiên bản, giá giờ GPU; tổng chi GPU ≤ 100 USD được ghi lại", "verify": "manual" },
+      { "id": "AC-24", "uc": "UC-7", "given": "Gateway có M1–M3 chạy dưới tải k6 cố định", "when": "Thu CPU profile pprof 60 s trước và sau tối ưu", "then": "Flamegraph trước/sau được commit; CPU giây trên 1000 request giảm ≥ 20% (M-7)", "verify": "metric" },
+      { "id": "AC-25", "uc": "UC-8", "given": "Stack chạy trên K8s (kind hoặc AWS) qua ArgoCD + Helm; KEDA scale deployment backend theo độ dài hàng đợi, tối thiểu 2 replica", "when": "Độ dài hàng đợi vượt ngưỡng liên tục 60 s, sau đó tải dừng", "then": "Số replica backend tăng từ 2 lên ≥ 3 trong ≤ 90 s; giảm về 2 trong ≤ 10 phút sau khi hết tải (M-9)", "verify": "test" },
+      { "id": "AC-26", "uc": "UC-8", "given": "Tải 200 req/s trên K8s, 2 pod backend", "when": "Chaos test xoá 1 pod backend", "then": "0 request thất bại ở lớp chưa bắt đầu stream; chỉ số SLO hồi phục về bình thường trong ≤ 30 s; có dashboard Grafana và ≥ 2 luật cảnh báo SLO (khả dụng, p99 overhead) được commit", "verify": "test" },
+      { "id": "AC-27", "uc": "UC-9", "given": "Máy sạch (Windows 11 + Docker Desktop/WSL2, macOS, Ubuntu) với 8 GB RAM dành cho Docker, chỉ có Docker và git", "when": "Chạy đúng một lệnh ghi ở dòng đầu README (không cần make hay bash trên Windows)", "then": "Trong ≤ 10 phút ở profile demo (mock backend, không tải model), terminal in 'Gateway ready', một phản hồi stream và bút toán ledger có request id khớp, exit code 0 (M-10). Có lệnh down xoá toàn bộ container và volume; chạy lại lần hai không lỗi", "verify": "test" },
+      { "id": "AC-28", "uc": "UC-9", "given": "Dự án ở cuối mỗi module", "when": "Rà README và tài liệu", "then": "README viết bằng tiếng Anh; 15 dòng đầu có bảng số đo chính (M-1…M-11: giá trị, phần cứng, link dữ liệu thô); có các phần bài toán → kiến trúc → ADR → biểu đồ benchmark → demo; mỗi biểu đồ có tiêu đề, nhãn trục kèm đơn vị, chú thích phần cứng/phiên bản, phân biệt chuỗi bằng kiểu nét/marker chứ không chỉ bằng màu, có alt text. Cuối dự án có design doc tiếng Anh ~8 trang, chấp nhận 6–10 trang (yêu cầu, ước lượng dung lượng, kiến trúc, trade-off/ADR, chế độ lỗi Redis/Kafka/backend/gateway crash, SLO và error budget, bảo mật và supply-chain, chi phí) và 2 blog đã đăng", "verify": "manual" },
+      { "id": "AC-29", "uc": "UC-3", "given": "Redis Sentinel 1 primary + 2 replica + 3 sentinel với down-after-milliseconds đã chỉnh (vd 5000), 3 replica gateway, tải 100 request/s", "when": "Kill Redis primary", "then": "Replica được đề bạt và gateway ghi được vào primary mới trong ≤ 15 s; không request nào chờ Redis quá 1 s; số request được chấp nhận trong cửa sổ failover ≤ giới hạn × 1,10 (M-8); README ghi thời gian failover đo được", "verify": "test" },
+      { "id": "AC-30", "uc": "UC-6", "given": "Tenant X có tỉ lệ cache 0,10", "when": "Đổi cấu hình tỉ lệ của tenant X sang 0,25 mà không khởi động lại gateway", "then": "Trong ≤ 60 s, cache hit mới của X tính theo 0,25; giao dịch cũ giữ tỉ lệ 0,10 đã ghi; tenant khác không đổi", "verify": "test" },
+      { "id": "AC-31", "uc": "UC-10", "given": "Một pull request thêm image có lỗ hổng CRITICAL đã có bản vá, hoặc chứa một chuỗi giống AWS access key", "when": "Pipeline chạy trên pull request", "then": "Job scan Trivy thất bại và chặn merge; kết quả hiện trong tab Security (SARIF) hoặc artifact; pull request sạch thì pipeline pass", "verify": "test" },
+      { "id": "AC-32", "uc": "UC-10", "given": "Helm chart hoặc Terraform có cấu hình sai mức HIGH (vd container chạy privileged, security group mở 0.0.0.0/0 tới cổng quản trị)", "when": "Pipeline chạy trên pull request", "then": "Trivy config scan thất bại và nêu đúng file + dòng; chỉ pass khi đã sửa hoặc có mục chấp nhận ghi lý do và ngày hết hạn", "verify": "test" },
+      { "id": "AC-33", "uc": "UC-10", "given": "Pull request đã pass được merge vào nhánh chính", "when": "Pipeline chạy trên nhánh chính", "then": "Image có tag = commit SHA được push lên registry trong ≤ 15 phút; ArgoCD trên môi trường đang chạy đồng bộ phiên bản mới trong ≤ 5 phút sau đó", "verify": "test" },
+      { "id": "AC-34", "uc": "UC-11", "given": "Tài khoản AWS trống tài nguyên dự án, có quyền cho Terraform", "when": "Chạy terraform apply theo README", "then": "Môi trường (mạng, cluster, ArgoCD, stack) sẵn sàng phục vụ request demo trong ≤ 30 phút; mọi tài nguyên có tag dự án và tag expires_at; AWS Budgets được dựng với cảnh báo ở 25 USD thực tế, 40 USD thực tế và 100% dự báo, gửi tới ≥ 2 kênh", "verify": "test" },
+      { "id": "AC-35", "uc": "UC-11", "given": "Môi trường AWS đang chạy sau một buổi demo", "when": "Chạy terraform destroy rồi chạy script kiểm tài nguyên theo tag", "then": "Script truy vấn bằng API (không qua Cost Explorer) và báo 0 EKS cluster, 0 NAT gateway, 0 load balancer, 0 EBS volume, 0 Elastic IP mang tag dự án, exit code 0; còn sót thì in tên và lệnh xoá, exit code khác 0. Cost Explorer chỉ dùng xác nhận phụ sau 24 giờ; tổng chi dự án ≤ 50 USD (M-11)", "verify": "test" },
+      { "id": "AC-36", "uc": "UC-1", "given": "Request thiếu header Authorization hoặc API key không tồn tại", "when": "Gọi chat.completions", "then": "401 body {error:{message, type:'invalid_request_error', code:'invalid_api_key'}}, message nêu 'API key không hợp lệ, kiểm tra header Authorization'; SDK Python ném AuthenticationError; key không xuất hiện trong log", "verify": "test" },
+      { "id": "AC-37", "uc": "UC-1", "given": "Gói subscription của tenant đã hết hiệu lực", "when": "Gọi chat.completions", "then": "403 code subscription_expired; không gọi backend; không phát usage event", "verify": "test" },
+      { "id": "AC-38", "uc": "UC-1", "given": "Body không phải JSON, hoặc thiếu trường messages", "when": "Gọi chat.completions", "then": "400 code invalid_request với tên trường lỗi trong message, trả trong ≤ 50 ms; không gọi backend. Khi backend trả 400 context_length_exceeded, client nhận 400 cùng mã theo định dạng OpenAI và không có usage event", "verify": "test" },
+      { "id": "AC-39", "uc": "UC-1", "given": "Model 'khong-ton-tai' chưa cấu hình; model A có 1 backend khoẻ, model B mọi backend đều chết", "when": "Gọi chat.completions với 'khong-ton-tai', và gọi GET /v1/models", "then": "Chat trả 404 code model_not_found; /v1/models trả đúng model A và không có model B, theo định dạng OpenAI", "verify": "test" },
+      { "id": "AC-40", "uc": "UC-1", "given": "Bất kỳ request nào (thành công, 4xx, 5xx, stream, cache hit)", "when": "Gateway trả response", "then": "Header x-request-id luôn có, bằng request id trong span OTel và bằng request id trong usage event (nếu có tính tiền); README có runbook tra log + trace + giao dịch ledger từ id đó trong ≤ 3 bước", "verify": "test" },
+      { "id": "AC-41", "uc": "UC-1", "given": "Giới hạn body mặc định 1 MB; bộ 100 prompt tiếng Việt có dấu và emoji; một backend không trả usage", "when": "(a) Gửi body 2 MB; (b) gửi 100 prompt tới backend không trả usage", "then": "(a) 413 code request_too_large trong ≤ 100 ms, gateway không đọc hết body vào bộ nhớ. (b) prompt_tokens do gateway tự đếm lệch ≤ 2% so với tokenizer của model trên tổng 100 prompt; sai số được README ghi lại", "verify": "test" },
+      { "id": "AC-42", "uc": "UC-8", "given": "Stack chạy trên AWS qua load balancer/ingress; mock backend có khoảng im lặng 90 s giữa hai chunk", "when": "Một request stream chạy 5 phút", "then": "Client nhận trọn stream kết thúc `[DONE]`, không bị cắt; gateway gửi SSE comment keep-alive mỗi ≤ 15 s khi im lặng; idle timeout của ingress/LB cấu hình ≥ 300 s trong Helm/Terraform", "verify": "test" },
+      { "id": "AC-43", "uc": "UC-1", "given": "Mock backend ghi thời điểm t_b khi phát mỗi chunk SSE; client, gateway và mock chạy cùng máy (cùng đồng hồ)", "when": "Chạy 1.000 request stream ở 200 request đồng thời", "then": "p99 của (thời điểm client nhận chunk − t_b) ≤ 5 ms; gateway không gom chunk. Khi chạy khác máy, báo cáo phải ghi RTT đo bằng ping", "verify": "test" },
+      { "id": "AC-44", "uc": "UC-3", "given": "Tenant T = 100.000 đã dùng 109.000 lúc 23:59:59 UTC ngày cuối kỳ", "when": "Một request bắt đầu lúc 23:59:59 UTC và hoàn tất lúc 00:00:01 UTC ngày 1 kỳ sau; request thứ hai gửi lúc 00:00:02 UTC", "then": "Request thứ nhất được ghi vào kỳ sau (gán kỳ theo thời điểm kết thúc, BR-15); request thứ hai không bị 429 vì quota kỳ trước; header x-quota-used-tokens của kỳ mới bắt đầu từ token của request thứ nhất", "verify": "test" },
+      { "id": "AC-45", "uc": "UC-3", "given": "Tenant T = 100.000; (a) đã dùng 102.000; (b) đã dùng 110.000 vào ngày 20 của kỳ", "when": "(a) Gửi request thành công; (b) gửi request mới", "then": "(a) Response có x-quota-used-tokens, x-quota-limit-tokens = 100000, x-quota-overage-tokens > 0. (b) 429 code quota_hard_cap_exceeded, Retry-After = số giây tới 00:00 UTC ngày 1 kỳ sau; message nêu 'đã chạm 110% hạn mức, chờ kỳ mới hoặc nâng gói'; SDK Python ném RateLimitError", "verify": "test" },
+      { "id": "AC-46", "uc": "UC-1", "given": "Tenant A gửi request có header Idempotency-Key = K, request hoàn tất và được tính tiền", "when": "(a) A gửi lại với cùng K và body giống; (b) A gửi lại với cùng K nhưng body khác; (c) tenant B gửi request với cùng K; (d) A gửi request mới với key K2, nhận 503 upstream_unavailable (chưa sinh token), rồi retry cùng K2 và cùng body khi backend đã sống lại; (e) A gửi hai request cùng key K3 cách nhau < 10 ms; (f) A gửi lại K ngay trong ≤ 1 s sau khi request K hoàn tất, trước khi consumer ghi ledger", "then": "(a) 409 code idempotency_replayed. (b) 422 code idempotency_key_reuse. Ở cả (a) và (b): mock backend không nhận request thứ hai, quota không bị trừ thêm, ledger không có giao dịch thứ hai. (c) Request của B được phục vụ và tính tiền bình thường, không bị chặn bởi key của A. (d) Lần retry được phục vụ bình thường và tính tiền đúng 1 lần. (e) Backend nhận đúng 1 request; request còn lại nhận 409 code idempotency_in_progress trong ≤ 50 ms, không trừ quota. (f) Vẫn nhận 409 idempotency_replayed và mock backend không nhận request thứ hai, vì key được giữ ở bản ghi bắt đầu chứ không đợi ledger. Request không có Idempotency-Key luôn được coi là request mới", "verify": "test" },
+      { "id": "AC-47", "uc": "UC-4", "given": "Gateway bị kill -9 ở hai thời điểm: (a) ngay sau khi gửi `data: [DONE]`; (b) sau khi gửi token cuối nhưng trước khi ghi outbox", "when": "Gateway khởi động lại, qua ngưỡng phân loại (instance cũ mất heartbeat 60 s), rồi job đối soát chạy", "then": "(a) Event của request có trong outbox và có giao dịch ledger. (b) Client không nhận [DONE]; bản ghi bắt đầu chuyển sang crashed_in_flight; báo cáo liệt kê request id với loại lệch này; không có giao dịch tính tiền tự động; job trả mã 0 vì lệch đã được phân loại. Sau khi operator chạy `reconcile --backfill <request_id> --tokens N`, có đúng 1 giao dịch cho request đó, chạy lại lệnh không tạo giao dịch thứ hai, và lần đối soát sau không còn liệt kê request. (c) Nếu R có Idempotency-Key K, client retry cùng K sau 70 s (instance cũ đã mất heartbeat) thì retry được claim key, phục vụ và tính tiền đúng 1 lần; sau đó lệnh `reconcile --backfill R --tokens N` từ chối với 'already billed', exit code khác 0; ledger vẫn đúng 1 giao dịch cho K; báo cáo ghi R là crashed_in_flight đã giải quyết bằng retry. (d) Nếu client không retry, backfill R tạo đúng 1 giao dịch với key K; sau đó client gửi lại K nhận 409 idempotency_replayed", "verify": "test" },
+      { "id": "AC-48", "uc": "UC-6", "given": "Cache có bản lưu cho prompt P", "when": "Client gửi P' tương đương với stream=true bằng SDK Python", "then": "Nhận chuỗi chunk SSE hợp lệ kết thúc `data: [DONE]` (cùng định dạng AC-1), header x-cache: HIT, không gọi backend, tính tiền như AC-18", "verify": "test" },
+      { "id": "AC-49", "uc": "UC-6", "given": "Tenant A đã có bản lưu cho prompt P; TTL cấu hình 7 ngày", "when": "(a) Tenant B gửi đúng prompt P; (b) tenant A gửi P sau 7 ngày 1 giờ; (c) operator chạy lệnh xoá cache của A", "then": "(a) B không nhận kết quả của A, kể cả khi độ tương đồng = 1,0. (b) Cache miss, gọi backend. (c) Sau lệnh, không còn mục nào của A trong pgvector", "verify": "test" },
+      { "id": "AC-50", "uc": "UC-11", "given": "Môi trường AWS tạo bằng terraform apply với tham số TTL (mặc định 6 giờ; khi test dùng 20 phút), gắn tag expires_at", "when": "(a) Quá expires_at mà chưa destroy; (b) còn 30 phút tới expires_at; (c) workflow theo lịch không chạy thành công trong 48 giờ khi còn tài nguyên mang tag dự án", "then": "(a) Workflow GitHub Actions theo lịch (role OIDC chỉ đủ quyền destroy theo tag, chỉ tin nhánh chính, không gọi được từ nhánh khác hoặc fork) destroy trong ≤ 60 phút sau hạn, chạy script AC-35 báo 0 tài nguyên và gửi kết quả qua ≥ 1 kênh. (b) Có cảnh báo qua ≥ 1 kênh; lệnh `env extend --hours 2` đổi expires_at, tổng thời gian sống tối đa 12 giờ, workflow tôn trọng giá trị mới. (c) Có cảnh báo qua kênh không phụ thuộc GitHub (AWS EventBridge + SNS hoặc Budgets); ngưỡng 48 giờ cấu hình được, test dùng 1 giờ. README ghi giới hạn: GitHub có thể tắt workflow theo lịch khi repo lâu không hoạt động", "verify": "test" },
+      { "id": "AC-51", "uc": "UC-4", "given": "Giao dịch của request R có cờ interrupted đã ghi trong ledger", "when": "Operator chạy `ledger reverse R --reason interrupted_upstream`, rồi chạy lại lệnh đó lần hai", "then": "Ledger có đúng 1 bút toán đảo mới (giao dịch cũ không bị UPDATE/DELETE), tổng nợ = tổng có; số dư tenant trở về như trước giao dịch của R; job đối soát không báo lệch cho cặp giao dịch + bút toán đảo; lần chạy thứ hai không tạo bút toán đảo thứ hai", "verify": "test" },
+      { "id": "AC-52", "uc": "UC-1", "given": "Tải 100 req/s qua gateway, Postgres (chứa bản ghi bắt đầu và outbox) bị dừng 60 s", "when": "Gateway nhận request trong lúc Postgres dừng, rồi Postgres chạy lại", "then": "Mỗi request mới nhận 503 code ledger_unavailable kèm Retry-After trong ≤ 1 s, không gọi backend; không request nào được phục vụ mà thiếu bản ghi bắt đầu (kiểm bằng đếm request ở mock backend so với bản ghi); request đang stream khi Postgres dừng mà gateway không ghi được outbox thì nhận đúng 1 sự kiện `data: {\"error\":{\"code\":\"ledger_unavailable\",\"type\":\"server_error\",\"message\":\"usage not recorded\"}}` rồi đóng trong ≤ 1 s, không nhận [DONE], SDK Python ném APIError; gateway đánh dấu request đó failed_ledger trong bộ nhớ và đếm vào metric stream_ledger_failed; khi Postgres chạy lại, client retry cùng Idempotency-Key được claim key và phục vụ bình thường ngay (không phải chờ 20 phút), và bản ghi cũ được phân loại crashed_in_flight ở lần đối soát đầu tiên sau khi Postgres chạy lại; trong ≤ 30 s sau khi Postgres chạy lại, gateway phục vụ bình thường", "verify": "test" },
+      { "id": "AC-53", "uc": "UC-3", "given": "Request bị 429 quota_reservation_exceeded", "when": "SDK tự retry 3 lần với cùng payload", "then": "Mỗi lần nhận cùng mã trong ≤ 50 ms, response không có header Retry-After, body có remaining_tokens; sau 1 s không còn khoá giữ chỗ nào của các lần thử treo trong Redis; x-quota-used-tokens không đổi", "verify": "test" },
+      { "id": "AC-54", "uc": "UC-5", "given": "Thời gian stream tối đa cấu hình 15 phút; (a) một stream hợp lệ kéo dài 8 phút trên gateway còn sống; (b) gateway bị kill -9 ngay sau khi commit transaction ghi outbox + cập nhật trạng thái", "when": "(a) Job đối soát chạy ở phút 7 của stream; (b) gateway khởi động lại và job đối soát chạy", "then": "(a) Request không bị phân loại crashed_in_flight; sau khi stream xong, request là completed với đúng 1 giao dịch. (b) Request được phân loại completed (có event trong outbox) với đúng 1 giao dịch ledger; không xuất hiện trong danh sách crashed_in_flight", "verify": "test" }
+    ],
+    "brd": {
+      "business_objectives": [
+        "Có đủ số đo thật cho M-1 tới M-11 trong README, mỗi số kèm phương pháp tái lập được.",
+        "Có kịch bản system design cấp Senior (design doc ~8 trang) cho ba chủ đề: rate limiter phân tán có HA, sổ cái thanh toán có đối soát độc lập, đo hiệu năng inference.",
+        "Có phần vận hành đúng thực hành ngành: IaC (Terraform), GitOps (ArgoCD), cổng bảo mật supply-chain (Trivy), kiểm soát chi phí cloud.",
+        "Repo đủ để ứng tuyển song song Grab (Payments) và NVIDIA (NIM) khi bạn bắt đầu nộp đơn."
+      ],
+      "stakeholders": [
+        "Người dùng — Owner, người tự viết lõi, operator.",
+        "AI — dựng khung, test, review.",
+        "Tenant giả lập (dev ứng dụng dùng SDK OpenAI) — đối tượng của API và mã lỗi.",
+        "Recruiter và hiring manager ở Grab/NVIDIA — người đọc README/CV.",
+        "Người phỏng vấn system design cấp Senior — người đọc design doc và báo cáo đối soát."
+      ],
+      "business_rules": [
+        "BR-1 Cổng số đo: module sau chỉ bắt đầu khi README đã có số đo và cách đo của module trước.",
+        "BR-2 Tính tiền theo token thật backend đã sinh (prompt + completion), kể cả khi client ngắt giữa stream hoặc stream đứt do hạ tầng (gắn cờ interrupted, operator miễn giảm bằng bút toán đảo, AC-51); request bị từ chối (4xx của gateway, 409/422 replay, 429, 503) và lỗi trước khi sinh token không bị tính tiền; request crashed_in_flight không tính tiền tự động, chỉ tính khi operator backfill; cache hit tính theo BR-12.",
+        "BR-3 Số tiền trong ledger là số nguyên micro-credit, không dùng số thực; làm tròn lên ở mức micro-credit.",
+        "BR-4 Ledger append-only. Sửa sai bằng bút toán đảo, không UPDATE hay DELETE bút toán đã ghi.",
+        "BR-5 Mỗi giao dịch double-entry có tổng nợ = tổng có. Mỗi usage event có idempotency key duy nhất trong phạm vi tenant, được bảo đảm bằng ràng buộc unique (tenant_id, idempotency_key) trong DB, không hết hạn.",
+        "BR-6 Giá cấu hình theo model bằng micro-credit/1.000 token và có phiên bản; mỗi bút toán ghi phiên bản giá đã dùng.",
+        "BR-7 Vượt giới hạn trả 429; quá tải hoặc hết backend trả 503; body lỗi theo định dạng OpenAI với error.code theo BR-17.",
+        "BR-8 Không con số nào vào README hay CV nếu chưa có dữ liệu thô, phần cứng, phiên bản và phương pháp đo đi kèm; ghi số thật kể cả khi không đạt target.",
+        "BR-9 'Không mất request' chỉ áp cho request chưa bắt đầu stream; stream đang chạy khi backend chết được báo lỗi stream_interrupted và đếm riêng.",
+        "BR-10 Chỉ làm trên máy riêng, ngoài giờ làm (quy tắc IP của bạn).",
+        "BR-11 Mỗi gói subscription có hạn mức token T theo kỳ. Tenant được dùng vượt tối đa 10% (chặn cứng ở 1,1 × T). Phần vượt được ghi là vượt hạn mức trong ledger, với giá vượt cấu hình được (mặc định bằng giá thường).",
+        "BR-12 Cache hit tính tiền = ceil(tỉ lệ × số token tính tiền của một request mới tương đương), trong đó số token = prompt_tokens của request mới + completion_tokens của câu trả lời đã lưu. Tỉ lệ mặc định 0,10, cấu hình được theo tenant/model, và được ghi vào bút toán.",
+        "BR-13 Redis chạy HA (Sentinel hoặc Multi-AZ managed). Khi mất hẳn Redis, gateway vẫn phục vụ bằng limiter cục bộ = giới hạn tenant / N replica (N lấy từ service discovery), chấp nhận lệch tối đa 10% và từ chối oan tối đa 5%. Quota theo kỳ được kiểm lại từ ledger qua job đối soát. Không dùng OLAP làm bộ đếm dự phòng.",
+        "BR-14 Mọi image triển khai phải qua cổng Trivy: không có CVE CRITICAL/HIGH đã có bản vá, không có cấu hình sai mức HIGH trở lên, không có secret; ngoại lệ phải có lý do và ngày hết hạn.",
+        "BR-15 Kỳ quota mặc định = 1 tháng lịch theo UTC, reset lúc 00:00:00 UTC ngày 1, cấu hình được theo gói. Mỗi request được gán vào kỳ theo thời điểm request kết thúc.",
+        "BR-16 Đơn vị kế toán: 1 credit = 1.000.000 micro-credit; không có quy đổi sang tiền thật.",
+        "BR-17 Bảng mã lỗi: 400 invalid_request, 401 invalid_api_key, 403 subscription_expired, 404 model_not_found, 413 request_too_large, 409 idempotency_replayed / idempotency_in_progress, 422 idempotency_key_reuse, 429 rate_limit_exceeded (Retry-After tới khi bucket đủ) / quota_reservation_exceeded (kèm remaining_tokens, không có Retry-After) / quota_hard_cap_exceeded (Retry-After tới đầu kỳ sau), 503 upstream_unavailable / overloaded / ledger_unavailable (kèm Retry-After), sự kiện SSE stream_interrupted. Mọi response có x-request-id; response thành công có x-quota-used-tokens, x-quota-limit-tokens, x-quota-overage-tokens.",
+        "BR-18 Idempotency key của giao dịch = header Idempotency-Key của client nếu có, nếu không thì = request id; khoá unique theo (tenant, key), không hết hạn. Key được giữ nguyên tử ngay khi tạo bản ghi request bắt đầu (ràng buộc unique trên bản ghi bắt đầu), không dựa vào ledger. Key chỉ bị 'dùng' khi request đã sinh token (completed hoặc interrupted); request rejected hoặc failed_before_tokens giải phóng key để client retry được. Gặp key của cùng tenant: request trước còn đang chạy → 409 idempotency_in_progress; đã bị dùng và body giống → 409 idempotency_replayed; đã bị dùng và body khác → 422 idempotency_key_reuse; các ca này không gọi backend, không trừ quota, không tạo giao dịch. Gateway không lưu response để trả lại. Request chết giữa chừng: khi request mới gặp key đang ở started mà instance giữ nó mất heartbeat > 60 s, hoặc chính gateway đã đánh dấu request đó failed_ledger (lỗi ledger_unavailable giữa stream), bản ghi cũ được coi là crashed_in_flight ngay lúc tra cứu, key không bị dùng và request mới được claim key. Lệnh backfill dùng đúng idempotency key của request gốc (client key nếu có, nếu không thì request id); nếu key đó đã có giao dịch (vd client đã retry thành công) thì lệnh từ chối với 'already billed', exit code khác 0, không tạo giao dịch.",
+        "BR-19 Gateway ghi bản ghi request bắt đầu khi nhận request, với trạng thái started → completed | rejected | failed_before_tokens; ghi usage event vào outbox và chuyển trạng thái sang completed trong cùng một transaction, trước khi gửi [DONE] (hoặc phản hồi không stream); request có event trong outbox luôn được coi là completed. Mỗi instance gateway phát heartbeat; bản ghi ở started mà instance tạo nó mất heartbeat 60 s, hoặc tuổi vượt thời gian stream tối đa cấu hình + 5 phút, được đối soát phân loại crashed_in_flight: không tính tiền tự động, operator có thể backfill. Không ghi được Postgres thì fail-closed: request mới nhận 503 ledger_unavailable, không gọi backend; stream đang chạy mà không ghi được outbox nhận sự kiện lỗi SSE ledger_unavailable rồi đóng (khác Redis fail-open vì mất sổ không có giới hạn, còn lệch rate limit có biên 10%). Đối soát chạy ba phía: bản ghi bắt đầu ↔ outbox ↔ ledger.",
+        "BR-20 Semantic cache cách ly tuyệt đối theo tenant + model; mục cache có TTL (mặc định 7 ngày, cấu hình được); có lệnh xoá toàn bộ cache của một tenant.",
+        "BR-21 Mọi môi trường AWS mang tag expires_at (mặc định 6 giờ sau khi tạo; gia hạn được, tổng tối đa 12 giờ). Cảnh báo 30 phút trước hạn. Workflow theo lịch tự destroy môi trường quá hạn trong ≤ 1 giờ, bằng role OIDC chỉ đủ quyền destroy theo tag và chỉ tin nhánh chính của repo. Có cảnh báo dự phòng không phụ thuộc GitHub khi tài nguyên mang tag dự án còn tồn tại quá 48 giờ."
+      ],
+      "constraints": [
+        "Nhịp mục tiêu ~6 giờ/tuần, 12 tuần; mốc thu phạm vi ở khoảng tuần 18 (po-thinking).",
+        "GPU thuê ≤ 100 USD tổng.",
+        "AWS ≤ 50 USD tổng (người dùng xác nhận ở Q7); môi trường dựng theo buổi, không chạy liên tục.",
+        "NIM chỉ dùng cho dev/test theo Developer Program.",
+        "Máy dev: Windows 11, Docker, Go 1.26, Python 3.12; Kafka/Postgres/Redis chạy bằng docker compose ở local.",
+        "Repo công khai trên GitHub; CI bằng GitHub Actions.",
+        "Backend chỉ là loại tự host có API OpenAI-compatible (vLLM, Ollama, NIM).",
+        "Không làm UI cầu kỳ, không train model."
+      ],
+      "assumptions": [
+        "Giá vượt hạn mức mặc định bằng giá thường, cấu hình được (BR-11) — người dùng chưa nêu.",
+        "'10% số lượng token mới' được hiểu là 10% số token tính tiền của một request mới tương đương (BR-12) — người dùng xác nhận ở CỔNG 1.",
+        "BR-15, BR-17, BR-18, BR-19, BR-21 và chính sách tính tiền stream đứt ở BR-2 được áp theo đề xuất của AI sau khi người dùng nói 'tiếp tục' — người dùng xác nhận hoặc đổi ở CỔNG 1.",
+        "Backend trả usage cho stream (vd stream_options.include_usage); nếu không, gateway tự đếm — tech lead xác minh theo từng backend.",
+        "Kafka/Postgres/Redis trên AWS chạy managed hay trong cluster do tech lead chọn theo ngân sách 50 USD.",
+        "Hai lần ghi Postgres của BR-19 vẫn giữ được p99 overhead ≤ 5 ms; nếu không, tech lead chọn cách khác đạt cùng bảo đảm (risks).",
+        "Postgres có HA đủ để fail-closed hiếm khi xảy ra; cách HA cụ thể do tech lead chọn trong ngân sách."
+      ],
+      "acceptance_conditions": [
+        "Mọi AC có verify = test chạy được tự động trong repo, và pass.",
+        "Mọi AC có verify = metric có báo cáo và dữ liệu thô được commit; không đạt target thì ghi số thật, lý do và hướng tối ưu.",
+        "Mỗi module qua cổng số đo BR-1 trước khi module sau bắt đầu.",
+        "AC-27 (demo một lệnh) pass trên máy sạch, và AC-35, AC-50 (destroy sạch, tự destroy) pass, trước khi coi dự án hoàn tất."
+      ]
+    }
+  },
+  "confidence": {
+    "score": 83,
+    "raw": 83,
+    "dimensions": [
+      { "name": "Bám nhận định", "score": 16, "reason": "Mọi UC và metric trace về po-thinking, quyết định của người dùng, hoặc finding tester-scan; thay đổi hướng AWS ghi ở refs_from_thinking." },
+      { "name": "Độ rõ UC/AC", "score": 17, "reason": "50 AC dạng Given/When/Then có số và điều kiện biên; đã xử lý 16 finding tester-scan, gồm tách AC-1/AC-43 và bổ sung nhóm lỗi; còn 2 diễn giải chờ xác nhận (BR-12, các BR áp theo đề xuất)." },
+      { "name": "Đo được (metric)", "score": 17, "reason": "11 metric đủ định nghĩa, baseline, target, cách đo, thời điểm; M-3 đo thêm request mất dấu qua nguồn độc lập; M-6 có kiểm báo giả; baseline vẫn 'chưa đo'." },
+      { "name": "Phạm vi rõ", "score": 17, "reason": "Danh sách trong/ngoài cụ thể, ngân sách đã xác nhận, mã lỗi và quy tắc kỳ quota được chốt." },
+      { "name": "Rủi ro đã nêu", "score": 16, "reason": "14 rủi ro có hệ quả nếu sai, gồm hai lần ghi Postgres trên đường nóng, fail-closed, crashed_in_flight, lịch GitHub bị tắt; giá node/dịch vụ AWS ngoài control plane chưa có nguồn, để tech lead ước tính." }
+    ],
+    "caps_applied": [],
+    "reason": "Hai finding blocking (U-1, U-9) đã được xử lý bằng BR-15, BR-19, M-3, AC-16, AC-44, AC-47; 14 finding còn lại cũng được áp bản sửa. Năm quy tắc áp theo đề xuất của AI đã được ghi rõ là giả định, người dùng xác nhận ở CỔNG 1. Không còn câu hỏi blocking.",
+    "to_reach_threshold": ""
+  },
+  "questions": [
+    {
+      "id": "Q1",
+      "text": "Khi Redis (nơi đếm rate limit/quota) sập, gateway nên làm gì?",
+      "ask": "người soạn prompt",
+      "affects": ["AC-12", "UC-3", "BR-13"],
+      "if_answers": [
+        { "answer": "(a) fail-open có giới hạn cục bộ", "effect": "Giữ AC-12, bỏ assumption." },
+        { "answer": "(b) fail-closed", "effect": "Viết lại AC-12: trả 503." }
+      ],
+      "blocking": false,
+      "answered": "Redis chạy HA bằng Sentinel hoặc Cluster để sập 1 node thì node khác thay. Sập hết thì chấp nhận nới rate limit, dùng OLAP hoặc local — người dùng nhờ đánh giá. Đánh giá: chọn LOCAL. Mỗi replica dùng token bucket trong bộ nhớ = giới hạn / số replica; quota theo kỳ kiểm lại từ ledger qua đối soát. Không chọn OLAP vì OLAP (ClickHouse…) thiết kế cho truy vấn phân tích theo lô, ghi bất đồng bộ, độ trễ cỡ chục–trăm ms và không có tăng/giảm nguyên tử theo từng request — không hợp đường đi nóng của mỗi request, và lại là một phụ thuộc mạng nữa có thể sập cùng lúc. Sentinel hay Cluster: chọn Sentinel ở local và ElastiCache Multi-AZ (hoặc Sentinel trong cluster) ở AWS, vì tải của dự án không cần sharding. Khoá dùng hash tag {tenant} ngay từ đầu, vì script Lua trên Cluster đòi mọi khoá cùng slot (lỗi CROSSSLOT) — chuyển sang Cluster sau này không phải đổi khoá. Lưu ý: Sentinel mặc định đợi 30 s mới coi primary là chết, và replication bất đồng bộ có thể làm mất vài lần trừ bucket khi failover → phải chỉnh down-after và đo (AC-29). Nguồn: https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/ ; https://redis.io/docs/latest/develop/reference/errors/common/crossslot/ (truy cập 2026-11-28)."
+    },
+    {
+      "id": "Q2",
+      "text": "Với quota token, bạn chấp nhận tenant dùng quá quota tối đa bao nhiêu?",
+      "ask": "người soạn prompt",
+      "affects": ["AC-10", "UC-3"],
+      "if_answers": [
+        { "answer": "Một request", "effect": "Giữ AC-10." },
+        { "answer": "Theo % hạn mức", "effect": "Viết lại AC-10 theo %." }
+      ],
+      "blocking": false,
+      "answered": "Tối đa 10% hạn mức token của gói subscription → BR-11, AC-10 (chặn cứng ở 1,1 × T), M-8 dùng biên 1,10 cho chế độ failover và suy giảm."
+    },
+    {
+      "id": "Q3",
+      "text": "Cache hit tính tiền cho tenant thế nào?",
+      "ask": "người soạn prompt",
+      "affects": ["AC-18", "M-4", "UC-6", "BR-12"],
+      "if_answers": [
+        { "answer": "0 token", "effect": "Giữ AC-18." },
+        { "answer": "Theo tỉ lệ", "effect": "Viết lại AC-18 theo tỉ lệ." }
+      ],
+      "blocking": false,
+      "answered": "Tính 10% số token mới, cấu hình được → BR-12 (tỉ lệ mặc định 0,10 theo tenant/model), AC-18 có ví dụ số, AC-30 (đổi tỉ lệ không cần khởi động lại). Diễn giải '10% số token của một request mới tương đương' cần người dùng xác nhận ở CỔNG 1."
+    },
+    {
+      "id": "Q4",
+      "text": "Repo sẽ công khai trên GitHub và dùng GitHub Actions cho CI hằng đêm?",
+      "ask": "người soạn prompt",
+      "affects": ["AC-21", "AC-27", "AC-28", "five_w.where"],
+      "if_answers": [
+        { "answer": "Công khai trên GitHub", "effect": "Giữ nguyên." },
+        { "answer": "Riêng tư", "effect": "Đổi cách công bố số đo." }
+      ],
+      "blocking": false,
+      "answered": "Có. Thêm hướng triển khai Helm + Terraform + AWS, ArgoCD, pipeline GitHub scan Trivy/CVE và push image; người dùng cần học thêm phần này → M6 mở rộng, UC-10, UC-11, AC-31…AC-35, M-11, BR-14."
+    },
+    {
+      "id": "Q5",
+      "text": "Giữ các con số target đề xuất, hay chỉ đo và ghi số thật?",
+      "ask": "người soạn prompt",
+      "affects": ["M-1", "M-2", "M-4", "M-7", "AC-4", "AC-19", "AC-24"],
+      "if_answers": [
+        { "answer": "Giữ làm target", "effect": "Bỏ assumption ở AC-4/19/24." },
+        { "answer": "Chỉ đo", "effect": "AC chuyển thành 'có báo cáo'." }
+      ],
+      "blocking": false,
+      "answered": "Giữ các target đề xuất."
+    },
+    {
+      "id": "Q6",
+      "text": "Bạn nhắm cấp bậc nào ở mỗi công ty?",
+      "ask": "người soạn prompt",
+      "affects": ["AC-28", "design doc"],
+      "if_answers": [
+        { "answer": "Senior", "effect": "Design doc ~8 trang nhấn trade-off, vận hành, SLO." },
+        { "answer": "Mid / entry", "effect": "Design doc 5 trang." }
+      ],
+      "blocking": false,
+      "answered": "Senior → AC-28 yêu cầu design doc ~8 trang."
+    },
+    {
+      "id": "Q7",
+      "text": "Ngân sách AWS tối đa cho cả dự án là bao nhiêu?",
+      "ask": "người soạn prompt",
+      "affects": ["M-11", "AC-34", "AC-35", "lowest_cost"],
+      "if_answers": [
+        { "answer": "≤ 50 USD, theo buổi", "effect": "Giữ mặc định; ưu tiên chạy Kafka/Postgres/Redis trong cluster." },
+        { "answer": "Cao hơn", "effect": "Cho phép dịch vụ managed." }
+      ],
+      "blocking": false,
+      "answered": "Đồng ý ≤ 50 USD tổng, môi trường dựng theo buổi (người dùng, 2026-11-28)."
+    },
+    {
+      "id": "Q8",
+      "text": "(tester-scan Q1) Kỳ quota của gói subscription dài bao lâu và reset lúc nào?",
+      "ask": "người soạn prompt",
+      "affects": ["BR-15", "AC-10", "AC-44", "UC-3", "UC-5"],
+      "if_answers": [
+        { "answer": "1 tháng lịch UTC, reset 00:00 UTC ngày 1", "effect": "BR-15, AC-44 như hiện tại." },
+        { "answer": "30 ngày cuốn chiếu hoặc theo ngày kích hoạt", "effect": "Thêm activation_date vào cấu hình tenant; viết lại BR-15, AC-44, job đối soát." }
+      ],
+      "blocking": false,
+      "answered": "Áp đề xuất của AI (người dùng: 'Tiếp tục khi có kết quả', 2026-11-28): 1 tháng lịch UTC, reset 00:00 UTC ngày 1, cấu hình được theo gói. Xác nhận lại ở CỔNG 1."
+    },
+    {
+      "id": "Q9",
+      "text": "(tester-scan Q2) Thêm nguồn đối soát độc lập và ghi outbox trước khi gửi [DONE]?",
+      "ask": "người soạn prompt",
+      "affects": ["BR-19", "M-3", "AC-16", "AC-47", "M-1"],
+      "if_answers": [
+        { "answer": "Có", "effect": "BR-19, M-3 (b), AC-16 (b), AC-47; M-1 đo cả hai bản." },
+        { "answer": "Không", "effect": "README ghi rõ giới hạn 'drift = 0 chỉ chứng minh outbox → ledger'." }
+      ],
+      "blocking": false,
+      "answered": "Áp đề xuất của AI (người dùng: 'Tiếp tục khi có kết quả', 2026-11-28): có — bản ghi request bắt đầu, ghi outbox trước [DONE], đối soát ba phía. Xác nhận lại ở CỔNG 1."
+    },
+    {
+      "id": "Q10",
+      "text": "(tester-scan Q3) Phân biệt các loại 429 và cho tenant xem mức dùng qua header?",
+      "ask": "người soạn prompt",
+      "affects": ["BR-17", "AC-9", "AC-10", "AC-45"],
+      "if_answers": [
+        { "answer": "Có", "effect": "BR-17, AC-45." },
+        { "answer": "Không", "effect": "Chỉ 429 chung; ghi vào scope.out." }
+      ],
+      "blocking": false,
+      "answered": "Áp đề xuất của AI (người dùng: 'Tiếp tục khi có kết quả', 2026-11-28): có — error.code phân biệt, Retry-After theo loại, header x-quota-*. Xác nhận lại ở CỔNG 1."
+    },
+    {
+      "id": "Q11",
+      "text": "(tester-scan Q4) Bảo vệ khi quên destroy AWS: tự destroy theo TTL hay chỉ nhắc nhở?",
+      "ask": "người soạn prompt",
+      "affects": ["BR-21", "UC-11", "AC-50", "M-11"],
+      "if_answers": [
+        { "answer": "Tự destroy theo TTL", "effect": "BR-21, AC-50; tech lead thiết kế OIDC." },
+        { "answer": "Chỉ nhắc nhở", "effect": "AC-50 đổi thành nhắc nhở mỗi giờ; giữ rủi ro chi phí." }
+      ],
+      "blocking": false,
+      "answered": "Áp đề xuất của AI (người dùng: 'Tiếp tục khi có kết quả', 2026-11-28): tự destroy theo TTL 6 giờ bằng workflow GitHub Actions + OIDC, kèm cảnh báo ngân sách 2 kênh. Xác nhận lại ở CỔNG 1."
+    },
+    {
+      "id": "Q12",
+      "text": "(tester-scan Q5) Tính tiền khi stream đứt do hạ tầng, và chống tính hai lần khi client retry?",
+      "ask": "người soạn prompt",
+      "affects": ["BR-2", "BR-18", "AC-6", "AC-46"],
+      "if_answers": [
+        { "answer": "Vẫn tính, gắn cờ interrupted, nhận Idempotency-Key", "effect": "BR-2, BR-18, AC-6, AC-46." },
+        { "answer": "Miễn tính tiền khi lỗi hạ tầng", "effect": "Sửa BR-2, AC-6; thêm loại event interrupted_free." }
+      ],
+      "blocking": false,
+      "answered": "Áp đề xuất của AI (người dùng: 'Tiếp tục khi có kết quả', 2026-11-28): vẫn tính token đã sinh, gắn cờ interrupted để miễn giảm thủ công; nhận header Idempotency-Key tuỳ chọn. Xác nhận lại ở CỔNG 1."
+    },
+    {
+      "id": "Q13",
+      "text": "(tester-scan v2 Q6) Request đang bay lúc gateway crash: không tính tiền + backfill thủ công, hay ước lượng và tính tự động?",
+      "ask": "người soạn prompt",
+      "affects": ["BR-2", "BR-19", "AC-16", "AC-47", "M-3"],
+      "if_answers": [
+        { "answer": "Không tính tiền, crashed_in_flight, backfill thủ công", "effect": "BR-19, AC-16(b), AC-47(b), M-3(b) hai số." },
+        { "answer": "Ước lượng và tính tự động", "effect": "Thêm job backfill tự động và AC sai số ước lượng." }
+      ],
+      "blocking": false,
+      "answered": "Người dùng đồng ý: không tính tiền, phân loại crashed_in_flight, backfill thủ công (2026-11-28)."
+    },
+    {
+      "id": "Q14",
+      "text": "(tester-scan v2 Q7) Client gửi lại Idempotency-Key đã thấy: trả response đã lưu hay trả 409?",
+      "ask": "người soạn prompt",
+      "affects": ["BR-18", "BR-5", "AC-46"],
+      "if_answers": [
+        { "answer": "409, không gọi backend; 422 nếu body khác", "effect": "BR-18, AC-46 như hiện tại; không cần kho lưu response." },
+        { "answer": "Trả response đã lưu", "effect": "Thêm kho lưu response TTL 24 giờ." }
+      ],
+      "blocking": false,
+      "answered": "Người dùng đồng ý: 409 idempotency_replayed, 422 nếu body khác, không gọi backend; khoá unique (tenant, key) không hết hạn (2026-11-28)."
+    },
+    {
+      "id": "Q15",
+      "text": "(tester-scan v2 Q8) Postgres chứa outbox không khả dụng: fail-closed hay fail-open?",
+      "ask": "người soạn prompt",
+      "affects": ["BR-19", "AC-52", "risks"],
+      "if_answers": [
+        { "answer": "A. Fail-closed (503 ledger_unavailable)", "effect": "BR-19, AC-52; ADR so với Redis fail-open." },
+        { "answer": "C. Fail-open có sổ tạm trên đĩa", "effect": "Thêm WAL cục bộ, cơ chế nạp bù và AC phát lại." }
+      ],
+      "blocking": false,
+      "answered": "Người dùng chọn A — fail-closed, 503 ledger_unavailable (2026-11-28), sau khi được giải thích ba cách A/B/C."
+    },
+    {
+      "id": "Q16",
+      "text": "(tester-scan v3 Q9) Request bị từ chối hoặc lỗi trước khi sinh token có 'dùng' Idempotency-Key không?",
+      "ask": "người soạn prompt",
+      "affects": ["BR-18", "AC-46", "UC-1"],
+      "if_answers": [
+        { "answer": "A. Chỉ request đã sinh token mới dùng key; key giữ nguyên tử ở bản ghi bắt đầu; 409 idempotency_in_progress khi đang chạy", "effect": "BR-18, AC-46 (d)(e)(f), UC-1 như hiện tại." },
+        { "answer": "B. Mọi request đã thấy đều dùng key", "effect": "Client phải đổi key khi retry; README ghi cảnh báo." }
+      ],
+      "blocking": false,
+      "answered": "Người dùng chọn A (2026-11-28), sau khi được giải thích bằng ví dụ retry sau 503."
+    },
+    {
+      "id": "Q17",
+      "text": "(tester-scan v4 Q10) Request đang giữ Idempotency-Key chết giữa chừng rồi client retry cùng key: giải phóng key theo heartbeat và backfill dùng key gốc, hay giữ key tới khi operator xử lý?",
+      "ask": "người soạn prompt",
+      "affects": ["BR-18", "UC-5", "AC-47", "AC-52"],
+      "if_answers": [
+        { "answer": "(a) Giải phóng key theo heartbeat; backfill dùng key gốc, từ chối nếu đã tính tiền", "effect": "BR-18, UC-5, AC-47 (c)(d), AC-52 như hiện tại." },
+        { "answer": "(b) Giữ key tới khi operator xử lý", "effect": "Client phải đổi key khi retry sau crash; README ghi cảnh báo." }
+      ],
+      "blocking": false,
+      "answered": "Người dùng đồng ý (a) (2026-11-28), sau khi được giải thích bằng ví dụ abc123 bị crash giữa stream."
+    }
+  ],
+  "loop_history": [
+    {
+      "round": 1,
+      "trigger": "Người dùng trả lời Q1–Q6: Redis HA và nhờ đánh giá OLAP vs local; vượt tối đa 10%; cache hit tính 10%; hướng AWS + pipeline Trivy; giữ target; cấp Senior.",
+      "change": "Chọn limiter cục bộ, không dùng OLAP; Sentinel/Multi-AZ, khoá có hash tag. Thêm BR-11…BR-14, M-11, UC-10, UC-11, AC-29…AC-35; viết lại AC-10, AC-12, AC-18, AC-28, M-4, M-8; mở rộng M6 sang AWS; thêm Q7.",
+      "confidence_before": 77,
+      "confidence_after": 78
+    },
+    {
+      "round": 2,
+      "trigger": "Người dùng đồng ý Q7: ngân sách AWS ≤ 50 USD tổng, môi trường theo buổi.",
+      "change": "Chuyển ngân sách AWS từ giả định sang ràng buộc đã xác nhận.",
+      "confidence_before": 78,
+      "confidence_after": 79
+    },
+    {
+      "round": 3,
+      "trigger": "tester-scan v1 trả FIX_AC_FIRST (60%) với 16 finding, 2 blocking (U-1 kỳ quota, U-9 đối soát cùng gốc). Người dùng nói 'Tiếp tục khi có kết quả' → áp đề xuất của AI cho 5 câu hỏi của tester-scan.",
+      "change": "Thêm BR-15…BR-21 (kỳ quota UTC, micro-credit, bảng mã lỗi, Idempotency-Key, đối soát ba phía, cách ly cache + TTL, tự destroy AWS); viết lại M-3, M-4, M-6, M-8, M-9, M-10, M-11 và AC-1, AC-6, AC-10, AC-12, AC-13, AC-16, AC-21, AC-22, AC-25, AC-27, AC-28, AC-34, AC-35; thêm AC-36…AC-50; cập nhật UC-1, UC-3…UC-9, UC-11; thêm 3 rủi ro; thêm Q8–Q12 (đã trả lời theo đề xuất).",
+      "confidence_before": 79,
+      "confidence_after": 82
+    },
+    {
+      "round": 4,
+      "trigger": "tester-scan v2 trả FIX_AC_FIRST (72%) với 7 finding mới, 2 blocking (U-17 request mồ côi, U-18 Idempotency-Key cho dùng miễn phí). Người dùng chốt Q6 (không tính tiền crashed_in_flight), Q7 (409), Q8 (fail-closed).",
+      "change": "Viết lại BR-2, BR-5, BR-17, BR-18, BR-19, BR-21; viết lại M-1 (ba bản đo kèm TTFT), M-3(b) (hai số); viết lại AC-16, AC-28, AC-38, AC-43, AC-46, AC-47, AC-50; thêm AC-51 (bút toán đảo), AC-52 (Postgres sập fail-closed), AC-53 (retry quota_reservation_exceeded); cập nhật UC-1, UC-4, UC-5, UC-11; thêm 3 rủi ro, sửa rủi ro ghi outbox; thêm Q13–Q15 đã trả lời.",
+      "confidence_before": 82,
+      "confidence_after": 83
+    },
+    {
+      "round": 5,
+      "trigger": "tester-scan v3 trả FIX_AC_FIRST (76%) với 1 finding blocking U-25 (ngữ nghĩa Idempotency-Key với request thất bại, đua đồng thời, replay trước ledger) và 2 Minor (U-24, U-26). Người dùng chọn A cho Q9.",
+      "change": "Viết lại BR-18 (key chỉ bị dùng khi đã sinh token, giữ nguyên tử ở bản ghi bắt đầu, 409 idempotency_in_progress), BR-19 (outbox + completed cùng transaction, heartbeat 60 s thay ngưỡng 5 phút, sự kiện lỗi SSE khi Postgres sập giữa stream), BR-17; mở rộng AC-46 (d)(e)(f), AC-52; sửa AC-47, AC-50(c); thêm AC-54; cập nhật UC-1, UC-4, UC-5; thêm Q16 đã trả lời.",
+      "confidence_before": 83,
+      "confidence_after": 83
+    },
+    {
+      "round": 6,
+      "trigger": "tester-scan v4 trả FIX_AC_FIRST (78%) với 1 finding blocking U-27 (key của request chết giữa chừng bị kẹt; backfill dùng khoá khác client key nên có thể tính tiền hai lần; AC-52 không nêu thời điểm phân loại). Người dùng đồng ý (a) cho Q10.",
+      "change": "BR-18 thêm quy tắc giải phóng key theo heartbeat/failed_ledger và backfill dùng key gốc, từ chối 'already billed'; UC-5 sửa khoá backfill; AC-47 thêm (c)(d); AC-52 thêm thời điểm retry và phân loại; thêm Q17 đã trả lời.",
+      "confidence_before": 83,
+      "confidence_after": 83
+    }
+  ]
+}

@@ -1,0 +1,3057 @@
+{
+ "meta": {
+  "step": "biz-tech-bridge",
+  "slug": "llm-inference-gateway",
+  "mode": "full",
+  "mode_reason": "Kế thừa po-decision.json (meta.mode = full).",
+  "version": 2,
+  "created_at": "2026-11-28",
+  "updated_at": "2026-11-28",
+  "status": "ready_for_tl_decision",
+  "inputs": [
+   {
+    "path": "docs/plans/po/llm-inference-gateway/po-thinking.json",
+    "sha": "d1e670f944cbe1eea51ea3b9de9226b3ad4d14f3"
+   },
+   {
+    "path": "docs/plans/po/llm-inference-gateway/po-decision.json",
+    "sha": "9d136d254dd4f6197b3e19f9815bd91c0212b76f"
+   },
+   {
+    "path": "docs/plans/po/llm-inference-gateway/tester-scan.json",
+    "sha": "f5378b2418dabeb6bd0adbea79794b8533a0d32a"
+   },
+   {
+    "path": "docs/plans/po/llm-inference-gateway/proposal-approval.json",
+    "sha": "7de421deed6a0c9511341a287b625c75e1ff7a66"
+   }
+  ],
+  "validated": "tool"
+ },
+ "audit": [
+  {
+   "ref": "UC-1",
+   "status": "CLEAR",
+   "hidden_assumptions": [
+    "API key và tenant cấu hình tĩnh, định dạng key chưa nêu",
+    "401 chưa biết tenant nên có thể không có bản ghi bắt đầu (G-3)"
+   ]
+  },
+  {
+   "ref": "UC-2",
+   "status": "MISSING_IO",
+   "hidden_assumptions": [
+    "Ngưỡng retry/breaker chưa có số"
+   ]
+  },
+  {
+   "ref": "UC-3",
+   "status": "CLEAR",
+   "hidden_assumptions": [
+    "Request vắt qua ranh T: cách tách phần vượt chưa nêu (G-6)"
+   ]
+  },
+  {
+   "ref": "UC-4",
+   "status": "CLEAR",
+   "hidden_assumptions": [
+    "Cache hit có trừ quota hay không chưa nêu (PC-1)"
+   ]
+  },
+  {
+   "ref": "UC-5",
+   "status": "MISSING_IO",
+   "hidden_assumptions": [
+    "Định dạng báo cáo và cửa sổ trễ mặc định chưa nêu (G-7)"
+   ]
+  },
+  {
+   "ref": "UC-6",
+   "status": "AMBIGUOUS",
+   "hidden_assumptions": [
+    "Ngưỡng tương đồng chưa có giá trị; tên lệnh xoá cache chưa đặt"
+   ]
+  },
+  {
+   "ref": "UC-7",
+   "status": "MISSING_IO",
+   "hidden_assumptions": [
+    "Cách xử lý khi lịch sử dưới 7 đêm (G-10)"
+   ]
+  },
+  {
+   "ref": "UC-8",
+   "status": "MISSING_IO",
+   "hidden_assumptions": [
+    "IO của KEDA/chaos/SLO chưa viết ở bản này (G-12)"
+   ]
+  },
+  {
+   "ref": "UC-9",
+   "status": "MISSING_IO",
+   "hidden_assumptions": [
+    "IO của demo một lệnh chưa viết ở bản này (G-12)"
+   ]
+  },
+  {
+   "ref": "UC-10",
+   "status": "CLEAR",
+   "hidden_assumptions": [
+    "GHCR hay ECR do tl-decision chọn"
+   ]
+  },
+  {
+   "ref": "UC-11",
+   "status": "CLEAR",
+   "hidden_assumptions": [
+    "Nơi lưu state Terraform do tl-decision chọn"
+   ]
+  },
+  {
+   "ref": "BR-17",
+   "status": "CLEAR",
+   "hidden_assumptions": [
+    "503 upstream_unavailable chưa nêu Retry-After (PC-3)"
+   ]
+  },
+  {
+   "ref": "BR-18",
+   "status": "AMBIGUOUS",
+   "hidden_assumptions": [
+    "body giống được so sánh thế nào chưa nêu (G-5)",
+    "U-28, U-29 chuyển tl-decision (G-8, G-9)"
+   ]
+  },
+  {
+   "ref": "BR-19",
+   "status": "AMBIGUOUS",
+   "hidden_assumptions": [
+    "Nơi lưu heartbeat chưa nêu (U-30, G-4)"
+   ]
+  },
+  {
+   "ref": "BR-15",
+   "status": "AMBIGUOUS",
+   "hidden_assumptions": [
+    "Backfill không có thời điểm kết thúc: gán kỳ theo mốc nào (PC-2)"
+   ]
+  },
+  {
+   "ref": "BR-12",
+   "status": "AMBIGUOUS",
+   "hidden_assumptions": [
+    "Quan hệ giữa cache hit và hạn mức quota (PC-1)"
+   ]
+  },
+  {
+   "ref": "M-1 đến M-11",
+   "status": "CLEAR",
+   "hidden_assumptions": [
+    "Số đo cần phần cứng/phiên bản đi kèm (BR-8)"
+   ]
+  },
+  {
+   "ref": "AC-1 đến AC-54",
+   "status": "CLEAR",
+   "hidden_assumptions": [
+    "AC-28 design doc ~8 trang thiếu dung sai (Nit, đã chấp nhận 6-10 trang)"
+   ]
+  }
+ ],
+ "glossary": [
+  {
+   "term": "Tenant",
+   "definition": "Một khách hàng dùng gateway, được nhận diện bằng API key tĩnh và gắn với một gói subscription.",
+   "technical": "chưa có trong hệ thống (tenant, API key, gói chỉ cấu hình tĩnh theo proposal)",
+   "synonyms_or_confusions": [
+    "người dùng",
+    "client (client là ứng dụng gọi API của tenant)"
+   ],
+   "confidence": {
+    "score": 85,
+    "reason": "Proposal nói rõ định danh bằng API key tĩnh; repo trống nên chưa có thực thể."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "Gói subscription / hạn mức T",
+   "definition": "Gói gắn với tenant, có hạn mức T token mỗi kỳ; dùng quá T tối đa 10% thì vẫn phục vụ và ghi là vượt hạn mức, quá 1,1×T thì bị chặn cứng.",
+   "technical": "chưa có trong hệ thống",
+   "synonyms_or_confusions": [
+    "quota (hạn mức theo kỳ) dễ nhầm với rate limit (request/s, token/phút)"
+   ],
+   "confidence": {
+    "score": 85,
+    "reason": "BR-11, BR-15, AC-45."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "Kỳ quota",
+   "definition": "Một tháng lịch UTC, reset 00:00:00 UTC ngày 1; request được gán kỳ theo thời điểm request kết thúc.",
+   "technical": "chưa có trong hệ thống",
+   "synonyms_or_confusions": [
+    "billing period",
+    "chu kỳ"
+   ],
+   "confidence": {
+    "score": 80,
+    "reason": "BR-15 là giả định đã được duyệt ở CỔNG 1; backfill chưa có thời điểm kết thúc (xem PC-2)."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "Rate limit",
+   "definition": "Giới hạn tốc độ ngắn hạn (request/s, token/phút) bằng token bucket trên Redis Lua.",
+   "technical": "chưa có trong hệ thống",
+   "synonyms_or_confusions": [
+    "quota",
+    "throttle"
+   ],
+   "confidence": {
+    "score": 85,
+    "reason": "UC-3, AC-9."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "Giữ chỗ token",
+   "definition": "Số token tạm trừ trước khi gọi backend = prompt + max_tokens; phần thừa hoàn trả trong ≤ 1 s sau khi xong.",
+   "technical": "chưa có trong hệ thống",
+   "synonyms_or_confusions": [
+    "reservation",
+    "pre-charge"
+   ],
+   "confidence": {
+    "score": 80,
+    "reason": "AC-10, AC-53."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "Chế độ suy giảm",
+   "definition": "Khi mất hẳn Redis, mỗi replica gateway dùng bucket trong bộ nhớ với giới hạn tenant / N replica; lệch tối đa 10%, từ chối oan ≤ 5%.",
+   "technical": "chưa có trong hệ thống",
+   "synonyms_or_confusions": [
+    "degraded mode",
+    "fail-open (không dùng từ này: Redis không fail-open hoàn toàn)"
+   ],
+   "confidence": {
+    "score": 85,
+    "reason": "BR-13, AC-12."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "micro-credit",
+   "definition": "Đơn vị tiền nội bộ của ledger, số nguyên, 1 credit = 1.000.000 micro-credit; không quy đổi tiền thật.",
+   "technical": "chưa có trong hệ thống (cột số nguyên, kiểu dữ liệu do tl-decision chọn)",
+   "synonyms_or_confusions": [
+    "tiền",
+    "credit",
+    "token (token là đơn vị dùng, micro-credit là đơn vị tính tiền)"
+   ],
+   "confidence": {
+    "score": 90,
+    "reason": "BR-3, BR-16; thuật ngữ tiền/credit đã được tester-scan U-10 xử lý."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "Usage event",
+   "definition": "Bản ghi một request tính tiền (token, loại backend/cache_hit, cờ vượt hạn mức, cờ interrupted, kỳ quota, idempotency key), ghi vào outbox trước khi gửi [DONE].",
+   "technical": "chưa có trong hệ thống",
+   "synonyms_or_confusions": [
+    "usage (trường usage trong response OpenAI) khác usage event"
+   ],
+   "confidence": {
+    "score": 85,
+    "reason": "UC-4 main_flow."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "Bản ghi request bắt đầu (start record)",
+   "definition": "Dòng ghi ở Postgres ngay khi nhận request, trạng thái started rồi completed / rejected / failed_before_tokens; đồng thời là nơi giữ Idempotency-Key.",
+   "technical": "chưa có trong hệ thống",
+   "synonyms_or_confusions": [
+    "access log (nguồn đối soát độc lập, proposal dùng 'access log / bản ghi bắt đầu' cùng nghĩa)"
+   ],
+   "confidence": {
+    "score": 75,
+    "reason": "BR-18, BR-19; 'access log' và 'bản ghi bắt đầu' được proposal dùng lẫn: đề xuất dùng một từ chuẩn là 'bản ghi bắt đầu' (PC-5)."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "Outbox",
+   "definition": "Bảng trong cùng Postgres chứa usage event chờ relay gửi Kafka; ghi trong cùng transaction với việc chuyển trạng thái completed.",
+   "technical": "chưa có trong hệ thống",
+   "synonyms_or_confusions": [
+    "queue"
+   ],
+   "confidence": {
+    "score": 85,
+    "reason": "BR-19, AC-15."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "Ledger / giao dịch / bút toán",
+   "definition": "Sổ cái double-entry append-only: một giao dịch gồm ≥ 2 bút toán nợ/có, tổng nợ = tổng có, ghi price_version và tỉ lệ cache.",
+   "technical": "chưa có trong hệ thống (src/contexts/billing và databases/migrations đều rỗng)",
+   "synonyms_or_confusions": [
+    "balance",
+    "số dư (số dư tenant suy ra từ ledger)"
+   ],
+   "confidence": {
+    "score": 85,
+    "reason": "BR-4, BR-5, AC-13."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "Idempotency key",
+   "definition": "Khoá chống tính tiền hai lần: header Idempotency-Key của client nếu có, nếu không thì request id; unique theo (tenant, key), không hết hạn.",
+   "technical": "chưa có trong hệ thống",
+   "synonyms_or_confusions": [
+    "request id (chỉ là key mặc định khi client không gửi)",
+    "x-request-id"
+   ],
+   "confidence": {
+    "score": 85,
+    "reason": "BR-5, BR-18, AC-46."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "crashed_in_flight",
+   "definition": "Request ở trạng thái started mà instance giữ nó mất heartbeat 60 s (hoặc quá thời gian stream tối đa + 5 phút): không tính tiền tự động, operator có thể backfill.",
+   "technical": "chưa có trong hệ thống",
+   "synonyms_or_confusions": [
+    "mất dấu (mất dấu = lệch chưa phân loại, mục tiêu 0; crashed_in_flight là loại đã phân loại, được đếm riêng)"
+   ],
+   "confidence": {
+    "score": 85,
+    "reason": "BR-19, M-3, AC-47."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "interrupted",
+   "definition": "Cờ trên usage event khi stream đứt hoặc client ngắt sau khi đã sinh token; vẫn tính tiền, operator có thể miễn bằng reverse.",
+   "technical": "chưa có trong hệ thống",
+   "synonyms_or_confusions": [
+    "stream_interrupted (mã lỗi SSE gửi client) khác cờ interrupted (trên event)"
+   ],
+   "confidence": {
+    "score": 85,
+    "reason": "BR-2, BR-9, AC-6."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "backfill",
+   "definition": "Lệnh operator tạo giao dịch bù cho một request crashed_in_flight với số token do operator nhập; dùng đúng idempotency key của request gốc, từ chối 'already billed' nếu key đã có giao dịch.",
+   "technical": "chưa có trong hệ thống (lệnh reconcile --backfill)",
+   "synonyms_or_confusions": [
+    "bù",
+    "reverse (reverse là đảo giao dịch đã có, backfill là tạo giao dịch còn thiếu)"
+   ],
+   "confidence": {
+    "score": 85,
+    "reason": "BR-18, AC-47."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "reverse (bút toán đảo)",
+   "definition": "Lệnh ledger reverse tạo bút toán ngược cho một giao dịch đã ghi, không UPDATE/DELETE giao dịch cũ.",
+   "technical": "chưa có trong hệ thống (lệnh ledger reverse)",
+   "synonyms_or_confusions": [
+    "refund",
+    "hoàn tiền (không có tiền thật)"
+   ],
+   "confidence": {
+    "score": 85,
+    "reason": "BR-4, AC-51."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "Đối soát ba phía",
+   "definition": "So khớp bản ghi bắt đầu ↔ outbox ↔ ledger theo idempotency key, ra báo cáo lệch và mã thoát 0 hoặc 1.",
+   "technical": "chưa có trong hệ thống (job reconcile)",
+   "synonyms_or_confusions": [
+    "reconciliation",
+    "drift (chênh lệch tổng token/micro-credit)"
+   ],
+   "confidence": {
+    "score": 85,
+    "reason": "UC-5, AC-16, AC-17."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "Cache hit",
+   "definition": "Request được trả từ semantic cache (cách ly theo tenant + model, có TTL), tính tiền ceil(tỉ lệ × (prompt mới + completion đã lưu)), tỉ lệ mặc định 0,10.",
+   "technical": "chưa có trong hệ thống (pgvector theo proposal)",
+   "synonyms_or_confusions": [
+    "x-cache: HIT"
+   ],
+   "confidence": {
+    "score": 80,
+    "reason": "BR-12, BR-20, AC-18."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "Lớp 'chưa bắt đầu stream' và 'mid-stream'",
+   "definition": "Hai lớp lỗi: trước khi gửi byte đầu cho client thì retry sang backend khác được; sau khi đã gửi token thì chỉ báo lỗi stream_interrupted, không phát lại.",
+   "technical": "chưa có trong hệ thống",
+   "synonyms_or_confusions": [
+    "mất request (chỉ áp cho lớp chưa bắt đầu stream)"
+   ],
+   "confidence": {
+    "score": 85,
+    "reason": "BR-9, AC-6."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  },
+  {
+   "term": "expires_at / TTL môi trường",
+   "definition": "Tag trên mọi tài nguyên AWS, mặc định now + 6 giờ, gia hạn tổng tối đa 12 giờ; quá hạn thì workflow theo lịch tự destroy trong ≤ 1 giờ.",
+   "technical": "chưa có trong hệ thống (tag Terraform)",
+   "synonyms_or_confusions": [
+    "TTL cache (7 ngày, khác khái niệm)"
+   ],
+   "confidence": {
+    "score": 85,
+    "reason": "BR-21, AC-50."
+   },
+   "evidence": {
+    "kind": "command",
+    "ref": "ls src/contexts/llm_gateway src/contexts/billing databases/migrations: thư mục rỗng, không có file mã (2026-11-28)"
+   }
+  }
+ ],
+ "io_contracts": [
+  {
+   "id": "IO-1",
+   "name": "Chat completion: request vào, response ra, mã lỗi (non-stream và phần chung của stream)",
+   "trace": [
+    "UC-1",
+    "AC-1",
+    "AC-2",
+    "AC-36",
+    "AC-37",
+    "AC-38",
+    "AC-39",
+    "AC-40",
+    "AC-41"
+   ],
+   "trigger": "Client gọi POST /v1/chat/completions (hoặc GET /v1/models) kèm API key.",
+   "actor": "Client của tenant (SDK OpenAI)",
+   "inputs": [
+    {
+     "name": "API key",
+     "tech_name": "Authorization: Bearer <key>",
+     "type": "header string",
+     "required": true,
+     "source": "client",
+     "validation": "Phải khớp một tenant cấu hình tĩnh; không log key",
+     "valid_example": "Bearer sk-demo-123",
+     "invalid_example": "thiếu header hoặc key lạ"
+    },
+    {
+     "name": "Model",
+     "tech_name": "model",
+     "type": "string",
+     "required": true,
+     "source": "body JSON",
+     "validation": "Phải nằm trong danh sách model có ≥ 1 backend khoẻ",
+     "valid_example": "qwen2.5-0.5b",
+     "invalid_example": "khong-ton-tai"
+    },
+    {
+     "name": "Tin nhắn",
+     "tech_name": "messages",
+     "type": "array of {role,content}",
+     "required": true,
+     "source": "body JSON",
+     "validation": "Không rỗng; role hợp lệ; content UTF-8 (tiếng Việt, emoji)",
+     "valid_example": "[{role:user,content:Xin chào}]",
+     "invalid_example": "thiếu trường messages"
+    },
+    {
+     "name": "Có stream",
+     "tech_name": "stream",
+     "type": "boolean",
+     "required": false,
+     "source": "body JSON",
+     "validation": "Mặc định false",
+     "valid_example": "true",
+     "invalid_example": "yes (dạng chuỗi)"
+    },
+    {
+     "name": "Trần token sinh ra",
+     "tech_name": "max_tokens",
+     "type": "integer",
+     "required": false,
+     "source": "body JSON",
+     "validation": "> 0; thiếu thì dùng max_tokens mặc định theo model (cấu hình)",
+     "valid_example": "256",
+     "invalid_example": "-1"
+    },
+    {
+     "name": "Khoá chống trùng",
+     "tech_name": "Idempotency-Key",
+     "type": "header string",
+     "required": false,
+     "source": "client",
+     "validation": "Duy nhất theo (tenant, key); chi tiết ở IO-4",
+     "valid_example": "order-42-try1",
+     "invalid_example": "? key rỗng hoặc quá dài (giới hạn chưa nêu, G-5)"
+    },
+    {
+     "name": "Kích thước body",
+     "tech_name": "Content-Length / body bytes",
+     "type": "bytes",
+     "required": true,
+     "source": "client",
+     "validation": "≤ giới hạn cấu hình, mặc định 1 MB; gateway không đọc hết body khi vượt",
+     "valid_example": "20 KB",
+     "invalid_example": "2 MB"
+    },
+    {
+     "name": "Tham số sampling khác",
+     "tech_name": "temperature, top_p (pass-through)",
+     "type": "number",
+     "required": false,
+     "source": "body JSON",
+     "validation": "Chuyển nguyên cho backend; temperature > 0 làm request không đủ điều kiện cache",
+     "valid_example": "0",
+     "invalid_example": "? chưa rõ tham số nào gateway từ chối (hỏi tl-decision)"
+    }
+   ],
+   "preconditions": [
+    "Ít nhất 1 backend khoẻ phục vụ model (UC-1)",
+    "Tenant có gói subscription còn hiệu lực"
+   ],
+   "rules": [
+    "R-3",
+    "R-4",
+    "R-5",
+    "R-8",
+    "R-9"
+   ],
+   "outputs": [
+    {
+     "name": "Response JSON đúng định dạng OpenAI",
+     "type": "JSON (id, choices, usage{prompt_tokens,completion_tokens,total_tokens})",
+     "receiver": "client",
+     "where": "HTTP 200 body",
+     "example": "usage khớp token backend báo; backend không báo thì gateway tự đếm (lệch ≤ 2%, AC-41)"
+    },
+    {
+     "name": "Header định danh",
+     "type": "header",
+     "receiver": "client",
+     "where": "mọi response (200, 4xx, 5xx, stream, cache hit)",
+     "example": "x-request-id: <uuid>, bằng id trong span OTel và usage event"
+    },
+    {
+     "name": "Header quota",
+     "type": "header",
+     "receiver": "client",
+     "where": "response thành công",
+     "example": "x-quota-used-tokens: 102000; x-quota-limit-tokens: 100000; x-quota-overage-tokens: 2000"
+    },
+    {
+     "name": "Body lỗi kiểu OpenAI",
+     "type": "JSON {error:{message,type,code}}",
+     "receiver": "client",
+     "where": "HTTP 4xx/5xx",
+     "example": "401 {error:{type:invalid_request_error,code:invalid_api_key}}"
+    },
+    {
+     "name": "Danh sách model",
+     "type": "JSON list",
+     "receiver": "client",
+     "where": "GET /v1/models",
+     "example": "chỉ model có ≥ 1 backend khoẻ"
+    }
+   ],
+   "side_effects": [
+    "Ghi bản ghi request bắt đầu vào Postgres trước khi gọi backend (fail-closed)",
+    "Ghi trace OTel gateway + backend",
+    "Ghi usage event vào outbox trước khi trả response cuối (IO-6)"
+   ],
+   "postconditions": [
+    "Response luôn có x-request-id",
+    "Request tính tiền có đúng 1 usage event",
+    "Request bị từ chối không có usage event"
+   ],
+   "errors": [
+    {
+     "condition": "Key thiếu/sai",
+     "system_response": "401 invalid_api_key, không gọi backend",
+     "user_sees": "API key không hợp lệ, kiểm tra header Authorization",
+     "recoverable": "Có, sửa key"
+    },
+    {
+     "condition": "Gói hết hiệu lực",
+     "system_response": "403 subscription_expired",
+     "user_sees": "Mã lỗi nêu gói hết hiệu lực",
+     "recoverable": "Có, sau khi operator gia hạn gói"
+    },
+    {
+     "condition": "Body hỏng / thiếu messages",
+     "system_response": "400 invalid_request, nêu tên trường lỗi, ≤ 50 ms",
+     "user_sees": "Message nêu trường lỗi",
+     "recoverable": "Có, sửa body"
+    },
+    {
+     "condition": "Model lạ",
+     "system_response": "404 model_not_found",
+     "user_sees": "Mã lỗi model_not_found",
+     "recoverable": "Có, chọn model khác"
+    },
+    {
+     "condition": "Body quá lớn",
+     "system_response": "413 request_too_large ≤ 100 ms",
+     "user_sees": "Mã lỗi request_too_large",
+     "recoverable": "Có, giảm kích thước"
+    },
+    {
+     "condition": "Prompt vượt context window backend",
+     "system_response": "Chuyển nguyên lỗi 400 context_length_exceeded của backend, không usage event",
+     "user_sees": "Lỗi 400 chuẩn OpenAI",
+     "recoverable": "Có, rút ngắn prompt"
+    },
+    {
+     "condition": "Postgres không ghi được bản ghi bắt đầu",
+     "system_response": "503 ledger_unavailable + Retry-After ≤ 1 s, không gọi backend (fail-closed)",
+     "user_sees": "SDK nhận 503, thử lại sau",
+     "recoverable": "Có, tự phục hồi trong ≤ 30 s sau khi Postgres chạy lại"
+    },
+    {
+     "condition": "429 / 409 / 422 / 503 khác",
+     "system_response": "Xem IO-3, IO-4, IO-5",
+     "user_sees": "Xem các IO đó",
+     "recoverable": "Xem các IO đó"
+    }
+   ],
+   "edge_cases": [
+    "Prompt tiếng Việt có dấu và emoji (100 prompt, AC-41)",
+    "Backend không trả usage: gateway tự đếm, lệch ≤ 2%",
+    "Request không có Idempotency-Key luôn là request mới",
+    "Request bị 401 chưa biết tenant nên không thể có bản ghi bắt đầu theo tenant (? tl-decision xác định có ghi hay không, G-3)"
+   ],
+   "volume_timing": "1000 req/s trong 5 phút ở M-1; p99 overhead ≤ 5 ms; 400 trả ≤ 50 ms; 413 ≤ 100 ms; thời gian ghi bản ghi bắt đầu cộng thẳng vào TTFT.",
+   "owner_data": "Tenant/gói: cấu hình tĩnh do operator; bản ghi bắt đầu: gateway; nội dung response: backend",
+   "source_of_info": "proposal",
+   "confidence": {
+    "score": 78,
+    "reason": "UC-1 và AC-36..AC-41 rõ; còn ? về tham số pass-through và 401 có ghi bản ghi hay không."
+   }
+  },
+  {
+   "id": "IO-2",
+   "name": "Streaming SSE: chunk, keep-alive, [DONE], lỗi giữa stream, client ngắt",
+   "trace": [
+    "UC-1",
+    "UC-2",
+    "UC-8",
+    "AC-1",
+    "AC-3",
+    "AC-6",
+    "AC-42",
+    "AC-43",
+    "AC-52"
+   ],
+   "trigger": "Request có stream=true đã qua kiểm xác thực, quota, cache, router.",
+   "actor": "Client SDK OpenAI; backend; gateway",
+   "inputs": [
+    {
+     "name": "Cờ stream",
+     "tech_name": "stream",
+     "type": "boolean",
+     "required": true,
+     "source": "body JSON",
+     "validation": "= true",
+     "valid_example": "true",
+     "invalid_example": "true dạng chuỗi"
+    },
+    {
+     "name": "Ngắt kết nối từ client",
+     "tech_name": "TCP close / context cancel",
+     "type": "sự kiện",
+     "required": false,
+     "source": "client",
+     "validation": "Phát hiện trong ≤ 1 s để huỷ upstream",
+     "valid_example": "đóng tab giữa stream",
+     "invalid_example": "không áp dụng (sự kiện, không kiểm trước được)"
+    },
+    {
+     "name": "Chunk từ backend",
+     "tech_name": "SSE data: {...}",
+     "type": "chuỗi SSE",
+     "required": true,
+     "source": "backend",
+     "validation": "Chuyển tiếp ngay, không gom",
+     "valid_example": "data: {choices:[{delta:{content:Xin}}]}",
+     "invalid_example": "? backend trả JSON hỏng (tl-decision quyết cách xử lý)"
+    },
+    {
+     "name": "Thời gian stream tối đa",
+     "tech_name": "max_stream_seconds",
+     "type": "integer config",
+     "required": true,
+     "source": "cấu hình",
+     "validation": "Ví dụ 900 s (15 phút, AC-54)",
+     "valid_example": "900",
+     "invalid_example": "0"
+    }
+   ],
+   "preconditions": [
+    "Backend nhận request và trả chunk đầu (nếu lỗi trước đó thì thuộc lớp chưa bắt đầu stream, retry được, IO-3)"
+   ],
+   "rules": [
+    "R-4",
+    "R-8",
+    "R-9"
+   ],
+   "outputs": [
+    {
+     "name": "Chunk SSE",
+     "type": "text/event-stream",
+     "receiver": "client",
+     "where": "HTTP 200 chunked",
+     "example": "data: {...}, độ trễ gateway thêm ≤ 5 ms p99 (AC-43)"
+    },
+    {
+     "name": "Keep-alive",
+     "type": "SSE comment",
+     "receiver": "client",
+     "where": "khi im lặng",
+     "example": "dòng comment bắt đầu bằng dấu hai chấm mỗi ≤ 15 s, idle timeout ingress/LB ≥ 300 s"
+    },
+    {
+     "name": "Kết thúc",
+     "type": "SSE",
+     "receiver": "client",
+     "where": "cuối stream",
+     "example": "data: [DONE], chỉ gửi sau khi usage event đã vào outbox"
+    },
+    {
+     "name": "Sự kiện lỗi mid-stream",
+     "type": "SSE",
+     "receiver": "client",
+     "where": "khi backend chết hoặc ledger lỗi",
+     "example": "data: {error:{message:upstream failed,type:server_error,code:stream_interrupted}} (JSON chuẩn như AC-6) rồi đóng ≤ 1 s, không có [DONE]"
+    },
+    {
+     "name": "Usage chunk cho client",
+     "type": "SSE chunk có usage",
+     "receiver": "client",
+     "where": "cuối stream",
+     "example": "? có gửi hay không: xem Q3 (OpenAI chỉ gửi khi client bật stream_options.include_usage)"
+    }
+   ],
+   "side_effects": [
+    "Huỷ request tới backend trong ≤ 1 s khi client ngắt (AC-3)",
+    "Usage event với token thật đã sinh, cờ interrupted nếu đứt",
+    "Đếm metric stream_interrupted, stream_ledger_failed"
+   ],
+   "postconditions": [
+    "Stream hoặc kết thúc bằng [DONE] hoặc bằng đúng 1 sự kiện lỗi rồi đóng, không treo",
+    "SDK Python ném APIError khi lỗi, không trả chuỗi cắt cụt âm thầm"
+   ],
+   "errors": [
+    {
+     "condition": "Backend chết giữa stream",
+     "system_response": "Đúng 1 sự kiện stream_interrupted, đóng ≤ 1 s, event cờ interrupted (vẫn tính tiền, operator reverse được)",
+     "user_sees": "SDK ném APIError",
+     "recoverable": "Client gửi lại request; token đã nhận không được phát lại"
+    },
+    {
+     "condition": "Không ghi được outbox giữa stream (Postgres sập)",
+     "system_response": "Sự kiện lỗi ledger_unavailable (usage not recorded), đóng ≤ 1 s, không [DONE], đánh dấu failed_ledger",
+     "user_sees": "SDK ném APIError",
+     "recoverable": "Có: retry cùng Idempotency-Key được claim key ngay khi Postgres chạy lại"
+    },
+    {
+     "condition": "Client ngắt",
+     "system_response": "Huỷ upstream ≤ 1 s, 1 usage event theo token đã sinh",
+     "user_sees": "Không có (client đã đi)",
+     "recoverable": "Không cần"
+    },
+    {
+     "condition": "Im lặng dài giữa hai chunk (90 s)",
+     "system_response": "Gửi keep-alive mỗi ≤ 15 s",
+     "user_sees": "Stream không bị cắt",
+     "recoverable": "Có"
+    }
+   ],
+   "edge_cases": [
+    "Stream dài 5-15 phút qua load balancer",
+    "Kill -9 gateway giữa stream: client mất kết nối; xử lý ở IO-6/IO-7 (crashed_in_flight)",
+    "Cache hit với stream=true: phát lại SSE từ bản lưu (IO-9)"
+   ],
+   "volume_timing": "200 request đồng thời (AC-43); keep-alive ≤ 15 s; stream tối đa cấu hình (ví dụ 15 phút).",
+   "owner_data": "Gateway sở hữu luồng; backend sở hữu nội dung token",
+   "source_of_info": "proposal",
+   "confidence": {
+    "score": 78,
+    "reason": "AC-6, AC-42, AC-43, AC-52 rõ; còn ? về usage chunk và chunk JSON hỏng từ backend."
+   }
+  },
+  {
+   "id": "IO-3",
+   "name": "Chọn backend, retry, circuit breaker, backpressure",
+   "trace": [
+    "UC-2",
+    "AC-5",
+    "AC-6",
+    "AC-7",
+    "AC-8"
+   ],
+   "trigger": "Mỗi request cần backend, hoặc backend đổi trạng thái.",
+   "actor": "Router của gateway",
+   "inputs": [
+    {
+     "name": "Model yêu cầu",
+     "tech_name": "model",
+     "type": "string",
+     "required": true,
+     "source": "IO-1",
+     "validation": "Có ≥ 1 backend khoẻ để chọn",
+     "valid_example": "qwen2.5-0.5b",
+     "invalid_example": "model không có backend"
+    },
+    {
+     "name": "Độ trễ gần đây của backend",
+     "tech_name": "backend_latency_ewma",
+     "type": "number ms",
+     "required": true,
+     "source": "số đo nội bộ",
+     "validation": "Cập nhật liên tục",
+     "valid_example": "120",
+     "invalid_example": "? chưa có số đo"
+    },
+    {
+     "name": "Độ dài hàng đợi backend",
+     "tech_name": "backend_queue_depth",
+     "type": "integer",
+     "required": true,
+     "source": "số đo nội bộ",
+     "validation": "≥ 0",
+     "valid_example": "3",
+     "invalid_example": "âm"
+    },
+    {
+     "name": "Giới hạn request đang xử lý",
+     "tech_name": "max_inflight",
+     "type": "integer config",
+     "required": true,
+     "source": "cấu hình",
+     "validation": "Request thứ N+1 bị từ chối",
+     "valid_example": "N = 200",
+     "invalid_example": "0"
+    },
+    {
+     "name": "Ngưỡng retry/circuit breaker",
+     "tech_name": "retry_max, breaker_error_ratio",
+     "type": "config",
+     "required": true,
+     "source": "cấu hình",
+     "validation": "? giá trị cụ thể do tl-decision chọn",
+     "valid_example": "retry 2, ngưỡng lỗi ? %",
+     "invalid_example": "?"
+    }
+   ],
+   "preconditions": [
+    "≥ 2 backend cấu hình cho cùng model để có failover"
+   ],
+   "rules": [
+    "R-8",
+    "R-9"
+   ],
+   "outputs": [
+    {
+     "name": "Backend được chọn",
+     "type": "nội bộ",
+     "receiver": "gateway",
+     "where": "span OTel",
+     "example": "backend=B"
+    },
+    {
+     "name": "Trạng thái breaker",
+     "type": "metric",
+     "receiver": "Prometheus/Grafana",
+     "where": "/metrics",
+     "example": "circuit_state{backend=A}=open"
+    },
+    {
+     "name": "Lỗi nhanh",
+     "type": "HTTP 503",
+     "receiver": "client",
+     "where": "response",
+     "example": "503 upstream_unavailable ≤ 1 s, hoặc 503 overloaded + Retry-After ≤ 10 ms"
+    }
+   ],
+   "side_effects": [
+    "Retry sang backend khác khi lỗi trước khi bắt đầu stream",
+    "Breaker open rồi half-open để thử hồi phục"
+   ],
+   "postconditions": [
+    "Request chưa bắt đầu stream không thất bại khi còn backend khoẻ (M-2)",
+    "Quá tải bị từ chối có kiểm soát, bộ nhớ không tăng > 20%"
+   ],
+   "errors": [
+    {
+     "condition": "Mọi backend của model chết",
+     "system_response": "503 upstream_unavailable ≤ 1 s, body kiểu OpenAI",
+     "user_sees": "Lỗi 503 rõ ràng, không treo",
+     "recoverable": "Có khi backend hồi phục; Retry-After chưa nêu (PC-3)"
+    },
+    {
+     "condition": "Vượt max_inflight",
+     "system_response": "503 overloaded + Retry-After ≤ 10 ms",
+     "user_sees": "Lỗi 503 kèm Retry-After",
+     "recoverable": "Có"
+    },
+    {
+     "condition": "Backend A chậm thêm 500 ms",
+     "system_response": "≥ 80% request mới sang B trong ≤ 30 s",
+     "user_sees": "Không thấy",
+     "recoverable": "Tự động"
+    }
+   ],
+   "edge_cases": [
+    "Backend chết đúng lúc đang stream: thuộc IO-2",
+    "200 req/s gồm cả stream và non-stream khi kill backend"
+   ],
+   "volume_timing": "Failover ≤ 3 s, 0 thất bại ở lớp chưa bắt đầu stream ở 200 req/s (M-2).",
+   "owner_data": "Gateway (router); cấu hình backend do operator",
+   "source_of_info": "proposal",
+   "confidence": {
+    "score": 74,
+    "reason": "Luồng rõ nhưng ngưỡng retry/breaker chưa có số, chờ tl-decision."
+   }
+  },
+  {
+   "id": "IO-4",
+   "name": "Idempotency-Key: giữ khoá, phát hiện trùng, giải phóng khi lỗi hoặc crash",
+   "trace": [
+    "UC-1",
+    "UC-4",
+    "AC-46",
+    "AC-47",
+    "AC-52"
+   ],
+   "trigger": "Mỗi request; hành vi khác biệt khi có header Idempotency-Key.",
+   "actor": "Gateway; client gửi lại",
+   "inputs": [
+    {
+     "name": "Khoá client",
+     "tech_name": "Idempotency-Key",
+     "type": "header string",
+     "required": false,
+     "source": "client",
+     "validation": "Unique theo (tenant, key); không có thì key = request id",
+     "valid_example": "order-42-try1",
+     "invalid_example": "? chuỗi quá dài (giới hạn chưa nêu, G-5)"
+    },
+    {
+     "name": "Tenant",
+     "tech_name": "tenant_id",
+     "type": "string",
+     "required": true,
+     "source": "API key",
+     "validation": "Khoá phạm vi: tenant B dùng cùng K không bị chặn",
+     "valid_example": "tenantA",
+     "invalid_example": "không xác định được tenant"
+    },
+    {
+     "name": "Dấu vân tay nội dung request",
+     "tech_name": "request_body_hash",
+     "type": "string",
+     "required": true,
+     "source": "gateway tính",
+     "validation": "? cách chuẩn hoá body (thứ tự khoá, khoảng trắng) chưa nêu (G-5)",
+     "valid_example": "sha256 của body chuẩn hoá",
+     "invalid_example": "?"
+    },
+    {
+     "name": "Trạng thái bản ghi cũ",
+     "tech_name": "start_record.status + heartbeat",
+     "type": "enum started|completed|rejected|failed_before_tokens|crashed_in_flight",
+     "required": true,
+     "source": "Postgres",
+     "validation": "started + heartbeat instance còn sống = đang chạy",
+     "valid_example": "completed",
+     "invalid_example": "?"
+    }
+   ],
+   "preconditions": [
+    "Bản ghi bắt đầu giữ khoá nguyên tử bằng unique (tenant, key), không dựa vào ledger"
+   ],
+   "rules": [
+    "R-3",
+    "R-4",
+    "R-8"
+   ],
+   "outputs": [
+    {
+     "name": "Phục vụ bình thường",
+     "type": "HTTP 200",
+     "receiver": "client",
+     "where": "khi key mới hoặc đã giải phóng",
+     "example": "retry ca (d) AC-46 tính tiền đúng 1 lần"
+    },
+    {
+     "name": "409 idempotency_replayed",
+     "type": "HTTP 409",
+     "receiver": "client",
+     "where": "key đã dùng, body giống",
+     "example": "Không gọi backend, không trừ quota, không giao dịch"
+    },
+    {
+     "name": "422 idempotency_key_reuse",
+     "type": "HTTP 422",
+     "receiver": "client",
+     "where": "key đã dùng, body khác",
+     "example": "như trên"
+    },
+    {
+     "name": "409 idempotency_in_progress",
+     "type": "HTTP 409",
+     "receiver": "client",
+     "where": "request trước còn chạy",
+     "example": "≤ 50 ms, không trừ quota"
+    }
+   ],
+   "side_effects": [
+    "Key chỉ bị dùng khi request đã sinh token (completed hoặc interrupted)",
+    "rejected và failed_before_tokens giải phóng key",
+    "started + mất heartbeat > 60 s hoặc failed_ledger thì coi là crashed_in_flight ngay lúc tra cứu, request mới được claim key",
+    "Gateway không lưu response để trả lại"
+   ],
+   "postconditions": [
+    "Mỗi (tenant, key) có tối đa 1 giao dịch ledger"
+   ],
+   "errors": [
+    {
+     "condition": "Hai request cùng K cách < 10 ms",
+     "system_response": "Một request vào backend, request kia 409 idempotency_in_progress ≤ 50 ms",
+     "user_sees": "409 in_progress",
+     "recoverable": "Có, đợi rồi gửi lại"
+    },
+    {
+     "condition": "Gửi lại K trong ≤ 1 s sau khi hoàn tất, trước khi consumer ghi ledger",
+     "system_response": "Vẫn 409 idempotency_replayed vì key giữ ở bản ghi bắt đầu",
+     "user_sees": "409 replayed",
+     "recoverable": "Không (đúng thiết kế)"
+    },
+    {
+     "condition": "Request trước chết (kill -9), retry sau 70 s",
+     "system_response": "Claim key, phục vụ, tính tiền 1 lần",
+     "user_sees": "Phục vụ bình thường",
+     "recoverable": "Có"
+    },
+    {
+     "condition": "Replica khác với replica đã đánh dấu failed_ledger (U-28)",
+     "system_response": "? replica khác chỉ thấy started và heartbeat còn sống nên có thể 409 in_progress đến ngưỡng thời gian",
+     "user_sees": "409 in_progress",
+     "recoverable": "? tl-decision chọn cách lưu dấu (G-8)"
+    }
+   ],
+   "edge_cases": [
+    "Backfill chen giữa retry đang chạy (U-29, G-9)",
+    "Key do client gửi và request id tự sinh",
+    "Nhiều replica gateway cùng tra cứu key"
+   ],
+   "volume_timing": "409 in_progress ≤ 50 ms; ngưỡng crash 60 s heartbeat.",
+   "owner_data": "Postgres bản ghi bắt đầu (gateway sở hữu)",
+   "source_of_info": "proposal",
+   "confidence": {
+    "score": 76,
+    "reason": "BR-18 và AC-46/47 rõ; U-28, U-29 và định nghĩa body giống còn mở nhưng không ảnh hưởng tính đúng của tiền."
+   }
+  },
+  {
+   "id": "IO-5",
+   "name": "Kiểm rate limit và quota theo kỳ (Redis Lua, chế độ suy giảm)",
+   "trace": [
+    "UC-3",
+    "AC-9",
+    "AC-10",
+    "AC-11",
+    "AC-12",
+    "AC-29",
+    "AC-44",
+    "AC-45",
+    "AC-53"
+   ],
+   "trigger": "Mỗi request, sau xác thực và ghi bản ghi bắt đầu; và khi kết thúc request để hoàn trả phần giữ chỗ.",
+   "actor": "Rate limiter trong gateway; Redis",
+   "inputs": [
+    {
+     "name": "Giới hạn tenant",
+     "tech_name": "limit_rps, limit_tpm, burst",
+     "type": "config",
+     "required": true,
+     "source": "cấu hình tĩnh",
+     "validation": "> 0",
+     "valid_example": "10 req/s, burst 10",
+     "invalid_example": "0"
+    },
+    {
+     "name": "Hạn mức kỳ T",
+     "tech_name": "plan.quota_tokens",
+     "type": "integer",
+     "required": true,
+     "source": "cấu hình gói",
+     "validation": "> 0",
+     "valid_example": "100000",
+     "invalid_example": "âm"
+    },
+    {
+     "name": "Mức đã dùng trong kỳ",
+     "tech_name": "quota_used_tokens (Redis, kiểm lại từ ledger)",
+     "type": "integer",
+     "required": true,
+     "source": "Redis/ledger",
+     "validation": "Kỳ tính theo UTC",
+     "valid_example": "102000",
+     "invalid_example": "?"
+    },
+    {
+     "name": "Số token giữ chỗ",
+     "tech_name": "prompt_tokens + (max_tokens hoặc mặc định model)",
+     "type": "integer",
+     "required": true,
+     "source": "gateway tính",
+     "validation": "So với phần còn lại tới 1,1×T",
+     "valid_example": "500 + 4000",
+     "invalid_example": "?"
+    },
+    {
+     "name": "Số replica gateway N",
+     "tech_name": "N (service discovery)",
+     "type": "integer",
+     "required": true,
+     "source": "service discovery",
+     "validation": "Cập nhật ≤ 30 s khi đổi",
+     "valid_example": "3 rồi 4",
+     "invalid_example": "0"
+    },
+    {
+     "name": "Khoá Redis",
+     "tech_name": "{tenant}:...",
+     "type": "string",
+     "required": true,
+     "source": "gateway",
+     "validation": "Mọi khoá của một tenant dùng chung hash tag",
+     "valid_example": "{tenantA}:bucket",
+     "invalid_example": "khoá không có hash tag"
+    }
+   ],
+   "preconditions": [
+    "Redis HA (Sentinel ở local, Multi-AZ trên AWS)"
+   ],
+   "rules": [
+    "R-5",
+    "R-6",
+    "R-7",
+    "R-8"
+   ],
+   "outputs": [
+    {
+     "name": "Cho phép",
+     "type": "header",
+     "receiver": "client",
+     "where": "response thành công",
+     "example": "x-quota-used/limit/overage-tokens"
+    },
+    {
+     "name": "429 rate_limit_exceeded",
+     "type": "HTTP 429",
+     "receiver": "client",
+     "where": "bucket cạn",
+     "example": "Retry-After: số giây nguyên > 0"
+    },
+    {
+     "name": "429 quota_reservation_exceeded",
+     "type": "HTTP 429",
+     "receiver": "client",
+     "where": "giữ chỗ vượt phần còn lại",
+     "example": "body remaining_tokens=5000, không có Retry-After"
+    },
+    {
+     "name": "429 quota_hard_cap_exceeded",
+     "type": "HTTP 429",
+     "receiver": "client",
+     "where": "đã chạm 1,1×T",
+     "example": "Retry-After = giây tới 00:00 UTC ngày 1; message: đã chạm 110% hạn mức, chờ kỳ mới hoặc nâng gói"
+    },
+    {
+     "name": "Metric chế độ suy giảm",
+     "type": "metric + log",
+     "receiver": "operator",
+     "where": "Prometheus",
+     "example": "degraded_mode=1"
+    }
+   ],
+   "side_effects": [
+    "Trừ bucket nguyên tử bằng Lua",
+    "Hoàn trả giữ chỗ thừa ≤ 1 s sau khi xong; sau 1 s không còn khoá giữ chỗ treo (AC-53)",
+    "Phần dùng trên T ghi cờ vượt hạn mức vào usage event"
+   ],
+   "postconditions": [
+    "Chấp nhận ≤ giới hạn × 1,01 + burst (bình thường); ≤ × 1,10 khi failover/mất Redis, từ chối oan ≤ 5%",
+    "Request bị từ chối không phát usage event"
+   ],
+   "errors": [
+    {
+     "condition": "Bucket cạn",
+     "system_response": "429 rate_limit_exceeded",
+     "user_sees": "Retry-After rõ",
+     "recoverable": "Có"
+    },
+    {
+     "condition": "Giữ chỗ vượt phần còn lại",
+     "system_response": "429 quota_reservation_exceeded ≤ 50 ms, không Retry-After",
+     "user_sees": "Còn 5.000 token, hãy giảm max_tokens",
+     "recoverable": "Có, giảm max_tokens"
+    },
+    {
+     "condition": "Chạm 1,1×T",
+     "system_response": "429 quota_hard_cap_exceeded",
+     "user_sees": "Biết khi nào kỳ mới",
+     "recoverable": "Có, sau reset hoặc nâng gói"
+    },
+    {
+     "condition": "Redis primary chết",
+     "system_response": "Limiter cục bộ trong lúc chuyển; kết nối lại primary mới ≤ 15 s; không request nào chờ Redis > 1 s",
+     "user_sees": "Không thấy",
+     "recoverable": "Tự động"
+    },
+    {
+     "condition": "Mất hẳn Redis",
+     "system_response": "Bucket trong bộ nhớ = giới hạn / N; log cảnh báo",
+     "user_sees": "Có thể bị 429 oan ≤ 5%",
+     "recoverable": "Tự quay về phân tán ≤ 30 s sau khi Redis chạy lại"
+    }
+   ],
+   "edge_cases": [
+    "Request vắt qua 00:00 UTC: gán kỳ theo thời điểm kết thúc (AC-44)",
+    "Request vắt qua ranh T: phần dưới T trong hạn mức, phần trên T là vượt (cách tách xem G-6)",
+    "SDK tự retry 3 lần cùng payload khi 429 reservation",
+    "Tenant ồn ào 10x không làm p99 tenant khác tăng > 10%",
+    "Cache hit có trừ quota không (PC-1)"
+   ],
+   "volume_timing": "Redis không chờ > 1 s; failover ≤ 15 s; 3 replica; số đếm kỳ phải nhất quán với ledger ở đối soát.",
+   "owner_data": "Redis: bộ đếm tạm; ledger: nguồn sự thật cho quota kỳ",
+   "source_of_info": "proposal",
+   "confidence": {
+    "score": 83,
+    "reason": "AC-9..AC-12, AC-29, AC-44, AC-45, AC-53 chi tiết; còn PC-1 và cách tách phần vượt T. PC-1 đã được PO xác nhận."
+   }
+  },
+  {
+   "id": "IO-6",
+   "name": "Usage event → outbox → Kafka → consumer → ledger",
+   "trace": [
+    "UC-4",
+    "AC-13",
+    "AC-14",
+    "AC-15",
+    "AC-18",
+    "AC-30",
+    "AC-52",
+    "AC-54"
+   ],
+   "trigger": "Request hoàn tất, hoặc bị ngắt sau khi sinh token, hoặc cache hit; sau đó relay đọc outbox.",
+   "actor": "Gateway (ghi outbox), relay, consumer ledger",
+   "inputs": [
+    {
+     "name": "Mã request",
+     "tech_name": "request_id",
+     "type": "uuid",
+     "required": true,
+     "source": "gateway",
+     "validation": "Trùng x-request-id",
+     "valid_example": "uuid hợp lệ",
+     "invalid_example": "rỗng"
+    },
+    {
+     "name": "Khoá idempotency",
+     "tech_name": "idempotency_key",
+     "type": "string",
+     "required": true,
+     "source": "IO-4",
+     "validation": "Unique (tenant_id, idempotency_key)",
+     "valid_example": "order-42-try1 hoặc request_id",
+     "invalid_example": "khoá đã có giao dịch"
+    },
+    {
+     "name": "Tenant",
+     "tech_name": "tenant_id",
+     "type": "string",
+     "required": true,
+     "source": "IO-1",
+     "validation": "Phải tồn tại",
+     "valid_example": "tenantA",
+     "invalid_example": "không tồn tại"
+    },
+    {
+     "name": "Loại tính tiền",
+     "tech_name": "kind",
+     "type": "enum backend|cache_hit",
+     "required": true,
+     "source": "gateway",
+     "validation": "Đúng 1 trong 2",
+     "valid_example": "backend",
+     "invalid_example": "?"
+    },
+    {
+     "name": "Token tính tiền",
+     "tech_name": "prompt_tokens, completion_tokens",
+     "type": "integer",
+     "required": true,
+     "source": "backend usage hoặc gateway đếm",
+     "validation": "≥ 0; là token thật đã sinh, không phải max_tokens",
+     "valid_example": "1234",
+     "invalid_example": "âm"
+    },
+    {
+     "name": "Cờ",
+     "tech_name": "over_quota_tokens, interrupted",
+     "type": "integer, boolean",
+     "required": true,
+     "source": "gateway",
+     "validation": "over_quota ≥ 0",
+     "valid_example": "0, false",
+     "invalid_example": "?"
+    },
+    {
+     "name": "Kỳ quota",
+     "tech_name": "period",
+     "type": "string YYYY-MM UTC",
+     "required": true,
+     "source": "gateway",
+     "validation": "Theo thời điểm kết thúc",
+     "valid_example": "2026-12",
+     "invalid_example": "?"
+    },
+    {
+     "name": "Phiên bản giá và tỉ lệ cache",
+     "tech_name": "price_version, cache_ratio",
+     "type": "string, decimal",
+     "required": true,
+     "source": "cấu hình",
+     "validation": "Giá theo model micro-credit/1.000 token",
+     "valid_example": "v3, 0.10",
+     "invalid_example": "giá là số thực"
+    }
+   ],
+   "preconditions": [
+    "Bảng giá có phiên bản",
+    "Tỉ lệ cache và giá vượt hạn mức đã cấu hình",
+    "Bản ghi bắt đầu đã tồn tại"
+   ],
+   "rules": [
+    "R-1",
+    "R-2",
+    "R-3",
+    "R-4",
+    "R-10",
+    "R-14"
+   ],
+   "outputs": [
+    {
+     "name": "Giao dịch ledger",
+     "type": "double-entry",
+     "receiver": "kế toán/đối soát",
+     "where": "Postgres ledger",
+     "example": "nợ tenant 186, có doanh thu nền tảng 186; price_version=v3 (AC-13: ceil(1.234×150/1.000)=186)"
+    },
+    {
+     "name": "Bản ghi outbox",
+     "type": "row",
+     "receiver": "relay",
+     "where": "Postgres",
+     "example": "đã publish hoặc chưa publish"
+    },
+    {
+     "name": "Message Kafka",
+     "type": "message",
+     "receiver": "consumer",
+     "where": "topic ? (tên topic và partition key do tl-decision chọn)",
+     "example": "key = tenant_id ? để giữ thứ tự theo tenant"
+    }
+   ],
+   "side_effects": [
+    "Chuyển bản ghi bắt đầu sang completed cùng transaction với ghi outbox, trước [DONE]",
+    "Commit offset sau khi ghi DB thành công",
+    "Event trùng bị bỏ qua nhờ unique index"
+   ],
+   "postconditions": [
+    "Mỗi request tính tiền có đúng 1 giao dịch; tổng nợ = tổng có",
+    "Số nguyên micro-credit, làm tròn lên",
+    "Ledger không bị UPDATE/DELETE"
+   ],
+   "errors": [
+    {
+     "condition": "Kafka không truy cập được",
+     "system_response": "Event nằm lại outbox, gửi bù khi Kafka chạy lại; gateway không lỗi với client",
+     "user_sees": "Không thấy",
+     "recoverable": "Có; xả hết ≤ 5 phút sau khi Kafka chạy lại"
+    },
+    {
+     "condition": "Consumer crash giữa batch",
+     "system_response": "Khởi động lại, xử lý lại, không trùng",
+     "user_sees": "Không thấy",
+     "recoverable": "Tự động"
+    },
+    {
+     "condition": "Event trùng (Kafka giao lại, client gửi lại key)",
+     "system_response": "Bỏ qua",
+     "user_sees": "Không thấy",
+     "recoverable": "Tự động"
+    },
+    {
+     "condition": "Không ghi được outbox",
+     "system_response": "Fail-closed: lỗi ledger_unavailable (xem IO-1, IO-2)",
+     "user_sees": "503 hoặc sự kiện lỗi SSE",
+     "recoverable": "Có, retry cùng key"
+    }
+   ],
+   "edge_cases": [
+    "Gateway chết sau [DONE] nhưng trước relay: event vẫn nằm trong outbox, được gửi (AC-47a)",
+    "Gateway chết sau token cuối, trước outbox: crashed_in_flight, không tính tiền (AC-47b)",
+    "Cache hit tính theo tỉ lệ tại thời điểm hit; đổi tỉ lệ không sửa giao dịch cũ (AC-30)",
+    "Ranh giới kỳ: kỳ gán theo thời điểm kết thúc"
+   ],
+   "volume_timing": "≥ 1.000.000 event cho M-3(a); 100 req/s khi Kafka dừng 10 phút; outbox xả ≤ 5 phút.",
+   "owner_data": "Gateway sở hữu outbox; consumer ledger (context billing) sở hữu ledger",
+   "source_of_info": "proposal",
+   "confidence": {
+    "score": 80,
+    "reason": "BR-3..BR-6, BR-19, AC-13..AC-15 rõ; tên topic, partition key và schema bảng do tl-decision."
+   }
+  },
+  {
+   "id": "IO-7",
+   "name": "Báo cáo đối soát ba phía hằng ngày",
+   "trace": [
+    "UC-5",
+    "AC-16",
+    "AC-17",
+    "AC-47",
+    "AC-54"
+   ],
+   "trigger": "Lịch hằng ngày hoặc operator chạy tay.",
+   "actor": "Job đối soát; operator đọc kết quả",
+   "inputs": [
+    {
+     "name": "Kỳ đối soát",
+     "tech_name": "from, to (UTC)",
+     "type": "timestamp",
+     "required": true,
+     "source": "lịch hoặc operator",
+     "validation": "from < to",
+     "valid_example": "ngày hôm qua",
+     "invalid_example": "to < from"
+    },
+    {
+     "name": "Cửa sổ trễ",
+     "tech_name": "late_event_window",
+     "type": "duration config",
+     "required": true,
+     "source": "cấu hình",
+     "validation": "? giá trị mặc định chưa nêu (G-7)",
+     "valid_example": "?",
+     "invalid_example": "?"
+    },
+    {
+     "name": "Ngưỡng crash",
+     "tech_name": "heartbeat_loss 60 s; max_stream + 5 phút",
+     "type": "duration config",
+     "required": true,
+     "source": "cấu hình",
+     "validation": "Theo BR-19",
+     "valid_example": "60 s",
+     "invalid_example": "?"
+    },
+    {
+     "name": "Dữ liệu 3 phía",
+     "tech_name": "start_records, outbox, ledger",
+     "type": "bảng Postgres",
+     "required": true,
+     "source": "hệ thống",
+     "validation": "Đọc cùng kỳ",
+     "valid_example": "đủ 3 phía",
+     "invalid_example": "thiếu một phía"
+    }
+   ],
+   "preconditions": [
+    "Có đủ dữ liệu ba phía cho kỳ"
+   ],
+   "rules": [
+    "R-1",
+    "R-2",
+    "R-4",
+    "R-5"
+   ],
+   "outputs": [
+    {
+     "name": "Báo cáo đối soát",
+     "type": "file commit được (định dạng ? tl-decision)",
+     "receiver": "operator, người đọc Payments",
+     "where": "repo hoặc artifact",
+     "example": "số request, số event, tổng token/micro-credit 3 phía, thời gian chạy, danh sách lệch"
+    },
+    {
+     "name": "Danh sách lệch có phân loại",
+     "type": "list",
+     "receiver": "operator",
+     "where": "trong báo cáo",
+     "example": "loại: thiếu event, thiếu giao dịch, thừa, sai số tiền, crashed_in_flight (kèm request id)"
+    },
+    {
+     "name": "Tenant vượt 1,1×T",
+     "type": "list",
+     "receiver": "operator",
+     "where": "trong báo cáo",
+     "example": "tenantX, kỳ 2026-12"
+    },
+    {
+     "name": "Mã thoát",
+     "type": "exit code",
+     "receiver": "CI/operator",
+     "where": "process",
+     "example": "0 nếu mọi lệch đều là crashed_in_flight; 1 nếu có lệch chưa phân loại"
+    }
+   ],
+   "side_effects": [
+    "Request đã giải quyết bằng backfill hoặc retry không còn liệt kê ở lần sau (ghi đã giải quyết)"
+   ],
+   "postconditions": [
+    "Điều kiện bình thường: chênh = 0 và 0 mất dấu chưa phân loại (M-3)"
+   ],
+   "errors": [
+    {
+     "condition": "Có lệch chưa phân loại",
+     "system_response": "Exit 1, liệt kê id",
+     "user_sees": "Operator thấy loại lệch",
+     "recoverable": "Có, điều tra rồi backfill/reverse"
+    },
+    {
+     "condition": "Stream hợp lệ đang chạy 8 phút khi job chạy",
+     "system_response": "Không bị coi crashed_in_flight (AC-54a)",
+     "user_sees": "Không",
+     "recoverable": "Tự động"
+    },
+    {
+     "condition": "Event trễ qua ranh kỳ",
+     "system_response": "Xử lý theo cửa sổ trễ",
+     "user_sees": "Không",
+     "recoverable": "Tự động"
+    }
+   ],
+   "edge_cases": [
+    "Request có event trong outbox luôn là completed (AC-54b)",
+    "Cặp giao dịch + bút toán đảo không bị báo lệch (AC-51)",
+    "Cố ý xoá 1 bút toán và sửa 1 số tiền: báo đúng 2 id (AC-17)"
+   ],
+   "volume_timing": "Hằng ngày; ≥ 1 triệu event (M-3a) và ≥ 100.000 request (M-3b).",
+   "owner_data": "Job đối soát (billing); số liệu thuộc Postgres",
+   "source_of_info": "proposal",
+   "confidence": {
+    "score": 78,
+    "reason": "UC-5 và AC-16/17 rõ; thiếu định dạng báo cáo và cửa sổ trễ mặc định."
+   }
+  },
+  {
+   "id": "IO-8",
+   "name": "Lệnh operator: reconcile --backfill và ledger reverse",
+   "trace": [
+    "UC-4",
+    "UC-5",
+    "AC-47",
+    "AC-51"
+   ],
+   "trigger": "Operator xử lý một request crashed_in_flight (backfill) hoặc miễn tiền cho stream interrupted (reverse).",
+   "actor": "Operator (chính chủ dự án)",
+   "inputs": [
+    {
+     "name": "Request cần bù",
+     "tech_name": "request_id",
+     "type": "uuid",
+     "required": true,
+     "source": "operator, lấy từ báo cáo đối soát",
+     "validation": "Phải ở crashed_in_flight",
+     "valid_example": "3f2a-...",
+     "invalid_example": "request đã completed"
+    },
+    {
+     "name": "Số token bù",
+     "tech_name": "--tokens N",
+     "type": "integer",
+     "required": true,
+     "source": "operator",
+     "validation": "N > 0; số do operator xác định",
+     "valid_example": "1200",
+     "invalid_example": "0 hoặc âm"
+    },
+    {
+     "name": "Request cần đảo",
+     "tech_name": "request_id (reverse)",
+     "type": "uuid",
+     "required": true,
+     "source": "operator",
+     "validation": "Phải có giao dịch với cờ interrupted",
+     "valid_example": "7b9c-...",
+     "invalid_example": "request chưa có giao dịch"
+    },
+    {
+     "name": "Lý do",
+     "tech_name": "--reason",
+     "type": "string",
+     "required": false,
+     "source": "operator",
+     "validation": "Reverse ví dụ interrupted_upstream; backfill thì ? (PC-2)",
+     "valid_example": "interrupted_upstream",
+     "invalid_example": "?"
+    },
+    {
+     "name": "Danh tính operator",
+     "tech_name": "operator_id",
+     "type": "string",
+     "required": false,
+     "source": "? (xác thực operator nằm ngoài phạm vi)",
+     "validation": "? ghi lại ai chạy lệnh (PC-2)",
+     "valid_example": "opsA",
+     "invalid_example": "?"
+    }
+   ],
+   "preconditions": [
+    "Backfill: key gốc (client key hoặc request id) chưa có giao dịch",
+    "Reverse: giao dịch gốc tồn tại"
+   ],
+   "rules": [
+    "R-1",
+    "R-2",
+    "R-3",
+    "R-4"
+   ],
+   "outputs": [
+    {
+     "name": "Giao dịch bù (backfill)",
+     "type": "double-entry",
+     "receiver": "ledger",
+     "where": "Postgres",
+     "example": "1 giao dịch dùng key gốc K, kind=backend"
+    },
+    {
+     "name": "Bút toán đảo (reverse)",
+     "type": "double-entry",
+     "receiver": "ledger",
+     "where": "Postgres",
+     "example": "tổng nợ = tổng có; số dư tenant về như trước giao dịch của R"
+    },
+    {
+     "name": "Thông báo + exit code",
+     "type": "stdout/exit",
+     "receiver": "operator",
+     "where": "terminal",
+     "example": "thành công exit 0; already billed thì exit khác 0"
+    }
+   ],
+   "side_effects": [
+    "Giao dịch cũ không bị UPDATE/DELETE",
+    "Lần đối soát sau không liệt kê request đã backfill"
+   ],
+   "postconditions": [
+    "Chạy lại lệnh không tạo giao dịch thứ hai (cả backfill lẫn reverse)"
+   ],
+   "errors": [
+    {
+     "condition": "Key gốc đã có giao dịch (client đã retry thành công)",
+     "system_response": "Từ chối already billed, exit khác 0, không giao dịch",
+     "user_sees": "Operator thấy lý do",
+     "recoverable": "Không cần; báo cáo ghi giải quyết bằng retry"
+    },
+    {
+     "condition": "Request không ở crashed_in_flight",
+     "system_response": "? chưa nêu hành vi (đề xuất: từ chối); cần tl-decision",
+     "user_sees": "Thông báo lỗi",
+     "recoverable": "Có"
+    },
+    {
+     "condition": "Retry đang chạy cùng key (U-29)",
+     "system_response": "? tester-scan đề xuất từ chối key in progress; chưa là quyết định (G-9)",
+     "user_sees": "?",
+     "recoverable": "tl-decision quyết"
+    },
+    {
+     "condition": "Chạy reverse lần hai",
+     "system_response": "Không tạo bút toán đảo thứ hai",
+     "user_sees": "Thông báo đã đảo",
+     "recoverable": "Không cần"
+    }
+   ],
+   "edge_cases": [
+    "Backfill rồi client gửi lại K nhận 409 idempotency_replayed (AC-47d)",
+    "Kỳ quota của giao dịch backfill: theo thời điểm nào (PC-2)",
+    "Operator nhập sai N: sửa bằng reverse rồi backfill lại (? chưa nêu trong proposal)"
+   ],
+   "volume_timing": "Thủ công, vài request mỗi lần crash.",
+   "owner_data": "Operator; ledger thuộc billing",
+   "source_of_info": "proposal; operator_id, kỳ quota và lý do của backfill: PO đã xác nhận (PC-2, 2026-11-28)",
+   "confidence": {
+    "score": 80,
+    "reason": "AC-47, AC-51 rõ; ba trường phụ đã được PO xác nhận (PC-2)."
+   }
+  },
+  {
+   "id": "IO-9",
+   "name": "Semantic cache: tra cứu, trả hit, lưu, xoá theo tenant",
+   "trace": [
+    "UC-6",
+    "AC-18",
+    "AC-19",
+    "AC-20",
+    "AC-30",
+    "AC-48",
+    "AC-49"
+   ],
+   "trigger": "Request tới gateway khi cache bật cho tenant/model (sau kiểm quota); hoặc operator chạy lệnh xoá cache.",
+   "actor": "Gateway; operator (lệnh xoá)",
+   "inputs": [
+    {
+     "name": "Prompt",
+     "tech_name": "messages",
+     "type": "array",
+     "required": true,
+     "source": "IO-1",
+     "validation": "Đủ điều kiện cache theo chính sách (vd temperature = 0)",
+     "valid_example": "temperature=0",
+     "invalid_example": "temperature=0.8 (bỏ qua cache)"
+    },
+    {
+     "name": "Tenant + model",
+     "tech_name": "tenant_id, model",
+     "type": "string",
+     "required": true,
+     "source": "IO-1",
+     "validation": "Cách ly tuyệt đối: chỉ tìm trong cùng tenant + model",
+     "valid_example": "tenantA, qwen",
+     "invalid_example": "tenant khác"
+    },
+    {
+     "name": "Ngưỡng tương đồng",
+     "tech_name": "similarity_threshold",
+     "type": "float config",
+     "required": true,
+     "source": "cấu hình",
+     "validation": "Theo tenant/model; đo ở ≥ 3 ngưỡng (M-4)",
+     "valid_example": "? giá trị chọn sau khi đo",
+     "invalid_example": "?"
+    },
+    {
+     "name": "TTL",
+     "tech_name": "cache_ttl",
+     "type": "duration config",
+     "required": true,
+     "source": "cấu hình",
+     "validation": "Mặc định 7 ngày",
+     "valid_example": "7 ngày",
+     "invalid_example": "0"
+    },
+    {
+     "name": "Tỉ lệ tính tiền cache",
+     "tech_name": "cache_ratio",
+     "type": "decimal config",
+     "required": true,
+     "source": "cấu hình",
+     "validation": "Mặc định 0,10; đổi có hiệu lực ≤ 60 s không cần restart",
+     "valid_example": "0.10 rồi 0.25",
+     "invalid_example": "âm hoặc > 1 (? giới hạn trên chưa nêu)"
+    },
+    {
+     "name": "Lệnh xoá cache",
+     "tech_name": "tên lệnh ? (chưa đặt tên trong proposal)",
+     "type": "CLI",
+     "required": false,
+     "source": "operator",
+     "validation": "Theo tenant",
+     "valid_example": "xoá cache tenantA",
+     "invalid_example": "không chỉ định tenant"
+    }
+   ],
+   "preconditions": [
+    "Có embedding model và pgvector",
+    "Cache bật cho tenant/model"
+   ],
+   "rules": [
+    "R-10",
+    "R-14"
+   ],
+   "outputs": [
+    {
+     "name": "Phản hồi từ cache",
+     "type": "JSON hoặc SSE",
+     "receiver": "client",
+     "where": "HTTP 200",
+     "example": "header x-cache: HIT; stream thì chunk SSE hợp lệ kết thúc [DONE]"
+    },
+    {
+     "name": "Usage event cache_hit",
+     "type": "event",
+     "receiver": "ledger (IO-6)",
+     "where": "outbox",
+     "example": "tính ceil(0,10 × (prompt mới + completion đã lưu)); ví dụ 200 + 300 thì tính tiền theo 50 token, kèm tỉ lệ 0,10 và 500 token tiết kiệm"
+    },
+    {
+     "name": "Số liệu M-4",
+     "type": "báo cáo",
+     "receiver": "operator/PO",
+     "where": "repo",
+     "example": "tỉ lệ đủ điều kiện, tỉ lệ hit, % token tiết kiệm, tỉ lệ sai do cache theo từng ngưỡng"
+    }
+   ],
+   "side_effects": [
+    "Cache miss: gọi backend như IO-1 rồi lưu kết quả",
+    "Lệnh xoá: mọi mục của tenant bị xoá khỏi pgvector"
+   ],
+   "postconditions": [
+    "Cache hit không gọi backend",
+    "Tenant B không bao giờ nhận kết quả của tenant A, kể cả độ tương đồng 1,0"
+   ],
+   "errors": [
+    {
+     "condition": "pgvector hoặc embedding không truy cập được",
+     "system_response": "Bỏ qua cache, gọi backend; độ trễ thêm ≤ 50 ms trước khi bỏ qua",
+     "user_sees": "Không thấy",
+     "recoverable": "Tự động"
+    },
+    {
+     "condition": "Mục hết TTL (7 ngày 1 giờ)",
+     "system_response": "Cache miss, gọi backend",
+     "user_sees": "Không thấy",
+     "recoverable": "Tự động"
+    },
+    {
+     "condition": "Tham số không cache được (temperature > 0)",
+     "system_response": "Bỏ qua cache, đếm vào tỉ lệ không đủ điều kiện",
+     "user_sees": "Không thấy",
+     "recoverable": "Tự động"
+    }
+   ],
+   "edge_cases": [
+    "Đổi tỉ lệ cache: giao dịch cũ giữ tỉ lệ cũ",
+    "Cache hit trừ quota bao nhiêu (PC-1)",
+    "Bộ đánh giá ≥ 500 cặp prompt có nhãn; nguồn dữ liệu do tl-decision chọn"
+   ],
+   "volume_timing": "Kiểm cache thêm ≤ 50 ms khi lỗi; đo trên ≥ 500 cặp.",
+   "owner_data": "Gateway/pgvector; operator cấu hình tỉ lệ và TTL",
+   "source_of_info": "proposal",
+   "confidence": {
+    "score": 79,
+    "reason": "AC-18, AC-30, AC-48, AC-49 rõ; còn PC-1 (quota), tên lệnh xoá và ngưỡng giá trị. PC-1 đã được PO xác nhận."
+   }
+  },
+  {
+   "id": "IO-10",
+   "name": "Harness benchmark: đầu vào kịch bản, đầu ra số đo và cờ tụt hiệu năng",
+   "trace": [
+    "UC-7",
+    "AC-21",
+    "AC-22",
+    "AC-23",
+    "AC-24",
+    "AC-4"
+   ],
+   "trigger": "Lịch hằng đêm trên CI, hoặc chạy tay trong buổi GPU thuê.",
+   "actor": "Pipeline CI hằng đêm; operator",
+   "inputs": [
+    {
+     "name": "Kịch bản tải",
+     "tech_name": "scenario (concurrency, payload, backend, cấu hình batching)",
+     "type": "file cấu hình",
+     "required": true,
+     "source": "repo",
+     "validation": "Mức đồng thời thuộc tập 1, 8, 32, 64",
+     "valid_example": "concurrency=32",
+     "invalid_example": "concurrency=100 (ngoài tập mức)"
+    },
+    {
+     "name": "Số lần chạy",
+     "tech_name": "runs",
+     "type": "integer",
+     "required": true,
+     "source": "cấu hình",
+     "validation": "= 3, lấy trung vị",
+     "valid_example": "3",
+     "invalid_example": "1"
+    },
+    {
+     "name": "Backend",
+     "tech_name": "backend",
+     "type": "enum mock|ollama|vllm|nim",
+     "required": true,
+     "source": "cấu hình",
+     "validation": "Mock hoặc Ollama CPU trên CI; vLLM/NIM trên GPU",
+     "valid_example": "mock",
+     "invalid_example": "provider đóng (ngoài phạm vi)"
+    },
+    {
+     "name": "Lịch sử 7 đêm",
+     "tech_name": "history_median_7d",
+     "type": "artifact",
+     "required": true,
+     "source": "CI",
+     "validation": "Có ≥ 7 đêm để so; ? ít hơn 7 đêm đầu thì xử lý ra sao chưa nêu (G-10)",
+     "valid_example": "7 giá trị",
+     "invalid_example": "?"
+    },
+    {
+     "name": "Ngưỡng tụt",
+     "tech_name": "regression_rule",
+     "type": "config",
+     "required": true,
+     "source": "M-6",
+     "validation": "p99 overhead tăng > max(10%, 1 ms) hoặc TTFT p50 tăng > 10%",
+     "valid_example": "1,5 ms",
+     "invalid_example": "?"
+    }
+   ],
+   "preconditions": [
+    "Harness và cấu hình kịch bản có trong repo"
+   ],
+   "rules": [
+    "R-13"
+   ],
+   "outputs": [
+    {
+     "name": "Artifact kết quả",
+     "type": "JSON/CSV + biểu đồ",
+     "receiver": "operator/PO, README",
+     "where": "repo hoặc CI artifact",
+     "example": "TTFT p50/p99, ITL p50/p99, throughput (output token/s), p99 overhead, trung vị 3 lần"
+    },
+    {
+     "name": "Cờ tụt hiệu năng",
+     "type": "boolean + lý do",
+     "receiver": "operator",
+     "where": "kết quả workflow",
+     "example": "regression=true: p99 overhead tăng 2 ms so với trung vị 7 đêm"
+    },
+    {
+     "name": "Báo cáo so sánh GPU",
+     "type": "báo cáo",
+     "receiver": "README/blog",
+     "where": "repo",
+     "example": "vLLM vs NIM, ≥ 3 cấu hình batching, phần cứng, phiên bản, giá giờ GPU, tổng chi ≤ 100 USD"
+    }
+   ],
+   "side_effects": [
+    "Lưu dữ liệu thô vào repo/artifact (BR-8)",
+    "Chạy đối chiếu GenAI-Perf/AIPerf, lệch ≤ 5% (AC-22)"
+   ],
+   "postconditions": [
+    "Mọi con số vào README có dữ liệu thô, phần cứng, phiên bản, payload, mức tải",
+    "14 đêm không chèn lỗi có ≤ 1 báo giả; chèn 20 ms báo đêm đầu; chèn 1,5 ms báo ≤ 3 đêm"
+   ],
+   "errors": [
+    {
+     "condition": "Số đo không đạt target",
+     "system_response": "Ghi số thật kèm lý do và hướng tối ưu (BR-8)",
+     "user_sees": "README ghi số thật",
+     "recoverable": "Có"
+    },
+    {
+     "condition": "Chạy khác máy",
+     "system_response": "Báo cáo phải ghi RTT đo bằng ping (AC-43)",
+     "user_sees": "README ghi RTT",
+     "recoverable": "Có"
+    },
+    {
+     "condition": "Buổi GPU vượt 100 USD",
+     "system_response": "? chưa nêu cơ chế dừng; chỉ có ràng buộc tổng chi (constraints)",
+     "user_sees": "?",
+     "recoverable": "? tl-decision/PO"
+    }
+   ],
+   "edge_cases": [
+    "Định nghĩa ITL = (e2e - TTFT)/(output_tokens - 1) theo GenAI-Perf",
+    "CI không có GPU: dùng mock hoặc Ollama CPU",
+    "Overhead đo ba bản từ M3: không ghi DB / chỉ bản ghi bắt đầu / cả hai (M-1)"
+   ],
+   "volume_timing": "Mỗi đêm; 4 mức đồng thời × 3 lần chạy; 2-4 buổi GPU thuê.",
+   "owner_data": "Operator/CI; dữ liệu thô commit trong repo",
+   "source_of_info": "proposal",
+   "confidence": {
+    "score": 76,
+    "reason": "M-5, M-6, M-7, AC-21..AC-24 có ngưỡng; thiếu định dạng artifact và xử lý khi lịch sử dưới 7 đêm."
+   }
+  },
+  {
+   "id": "IO-11",
+   "name": "Cổng pipeline GitHub Actions: build, test, Trivy, push image",
+   "trace": [
+    "UC-10",
+    "AC-31",
+    "AC-32",
+    "AC-33"
+   ],
+   "trigger": "Mở pull request, hoặc merge vào nhánh chính.",
+   "actor": "Pipeline GitHub Actions; người mở PR",
+   "inputs": [
+    {
+     "name": "Mã nguồn / Dockerfile",
+     "tech_name": "PR diff",
+     "type": "repo",
+     "required": true,
+     "source": "GitHub",
+     "validation": "Build và test phải pass",
+     "valid_example": "PR sạch",
+     "invalid_example": "PR thêm image có CVE CRITICAL đã có bản vá"
+    },
+    {
+     "name": "Helm chart và Terraform",
+     "tech_name": "charts/, terraform/",
+     "type": "file",
+     "required": true,
+     "source": "repo",
+     "validation": "Không cấu hình sai mức HIGH trở lên",
+     "valid_example": "chart không privileged",
+     "invalid_example": "container privileged, security group mở 0.0.0.0/0 tới cổng quản trị"
+    },
+    {
+     "name": "Chuỗi bí mật",
+     "tech_name": "toàn bộ diff",
+     "type": "text",
+     "required": true,
+     "source": "repo",
+     "validation": "Không chứa secret",
+     "valid_example": "không có",
+     "invalid_example": "chuỗi giống AWS access key"
+    },
+    {
+     "name": "Danh sách chấp nhận ngoại lệ",
+     "tech_name": "ignore list (lý do + ngày hết hạn)",
+     "type": "file",
+     "required": false,
+     "source": "repo",
+     "validation": "Mỗi mục có lý do và ngày hết hạn",
+     "valid_example": "CVE-X, hết hạn 2027-01-31",
+     "invalid_example": "mục không có ngày hết hạn"
+    },
+    {
+     "name": "Registry",
+     "tech_name": "GHCR hoặc ECR",
+     "type": "config",
+     "required": true,
+     "source": "cấu hình",
+     "validation": "? do tl-decision chọn",
+     "valid_example": "?",
+     "invalid_example": "?"
+    }
+   ],
+   "preconditions": [
+    "Repo công khai",
+    "Registry đã cấu hình"
+   ],
+   "rules": [
+    "R-11"
+   ],
+   "outputs": [
+    {
+     "name": "Kết quả cổng",
+     "type": "pass/fail check",
+     "receiver": "người mở PR",
+     "where": "GitHub PR checks",
+     "example": "Trivy thất bại chặn merge"
+    },
+    {
+     "name": "Báo cáo scan",
+     "type": "SARIF/artifact",
+     "receiver": "người xem",
+     "where": "tab Security hoặc artifact",
+     "example": "nêu file + dòng với cấu hình sai"
+    },
+    {
+     "name": "Image trên registry",
+     "type": "image",
+     "receiver": "ArgoCD",
+     "where": "registry",
+     "example": "tag = commit SHA, push ≤ 15 phút sau merge; ArgoCD đồng bộ ≤ 5 phút sau đó"
+    }
+   ],
+   "side_effects": [
+    "Cập nhật giá trị image để ArgoCD đồng bộ khi merge vào nhánh chính"
+   ],
+   "postconditions": [
+    "Mọi image trên registry đã qua cổng bảo mật"
+   ],
+   "errors": [
+    {
+     "condition": "Có CVE CRITICAL/HIGH đã có bản vá, cấu hình sai HIGH+, hoặc secret",
+     "system_response": "Job Trivy thất bại, chặn merge",
+     "user_sees": "Check đỏ kèm file + dòng",
+     "recoverable": "Có, sửa hoặc thêm ngoại lệ có lý do và ngày hết hạn"
+    },
+    {
+     "condition": "Lỗ hổng chưa có bản vá",
+     "system_response": "Không chặn; ghi vào báo cáo và danh sách chấp nhận",
+     "user_sees": "Cảnh báo trong báo cáo",
+     "recoverable": "Có"
+    }
+   ],
+   "edge_cases": [
+    "PR từ fork không có quyền secret/OIDC",
+    "Ngoại lệ hết hạn thì cổng chặn lại (? hành vi chưa nêu rõ, G-11)"
+   ],
+   "volume_timing": "Push image ≤ 15 phút sau merge; ArgoCD ≤ 5 phút.",
+   "owner_data": "Operator/GitHub",
+   "source_of_info": "proposal",
+   "confidence": {
+    "score": 76,
+    "reason": "BR-14 và AC-31..AC-33 rõ; còn ? về registry và xử lý ngoại lệ hết hạn."
+   }
+  },
+  {
+   "id": "IO-12",
+   "name": "Vòng đời môi trường AWS bằng Terraform: dựng, cảnh báo, gia hạn, tự destroy, kiểm sạch",
+   "trace": [
+    "UC-11",
+    "AC-34",
+    "AC-35",
+    "AC-50",
+    "AC-42"
+   ],
+   "trigger": "Operator bắt đầu hoặc kết thúc buổi AWS; hoặc môi trường quá expires_at; hoặc workflow theo lịch.",
+   "actor": "Operator; workflow tự destroy; script kiểm tài nguyên",
+   "inputs": [
+    {
+     "name": "TTL môi trường",
+     "tech_name": "ttl_hours",
+     "type": "integer",
+     "required": false,
+     "source": "tham số terraform apply",
+     "validation": "Mặc định 6; khi test 20 phút",
+     "valid_example": "6",
+     "invalid_example": "vượt 12 giờ tổng"
+    },
+    {
+     "name": "Gia hạn",
+     "tech_name": "env extend --hours N",
+     "type": "CLI",
+     "required": false,
+     "source": "operator",
+     "validation": "Tổng thời gian sống ≤ 12 giờ",
+     "valid_example": "--hours 2",
+     "invalid_example": "làm tổng vượt 12 giờ"
+    },
+    {
+     "name": "Tag tài nguyên",
+     "tech_name": "project tag, expires_at",
+     "type": "tag",
+     "required": true,
+     "source": "Terraform",
+     "validation": "Mọi tài nguyên đều có",
+     "valid_example": "expires_at=2026-12-01T12:00Z",
+     "invalid_example": "tài nguyên thiếu tag"
+    },
+    {
+     "name": "Ngưỡng ngân sách",
+     "tech_name": "budget alerts",
+     "type": "config",
+     "required": true,
+     "source": "Terraform",
+     "validation": "25 USD thực tế, 40 USD thực tế, 100% dự báo, ≥ 2 kênh",
+     "valid_example": "đủ 3 ngưỡng",
+     "invalid_example": "chỉ 1 kênh"
+    },
+    {
+     "name": "Ngưỡng cảnh báo dự phòng",
+     "tech_name": "stale_alert_hours",
+     "type": "integer config",
+     "required": true,
+     "source": "cấu hình",
+     "validation": "Mặc định 48; test dùng 1",
+     "valid_example": "48",
+     "invalid_example": "0"
+    },
+    {
+     "name": "Quyền destroy",
+     "tech_name": "role OIDC",
+     "type": "IAM role",
+     "required": true,
+     "source": "AWS",
+     "validation": "Chỉ đủ quyền destroy theo tag; chỉ tin nhánh chính của repo",
+     "valid_example": "trust nhánh chính của repo",
+     "invalid_example": "trust mọi nhánh hoặc fork"
+    }
+   ],
+   "preconditions": [
+    "Tài khoản AWS có AWS Budgets",
+    "State Terraform ở nơi an toàn (tl-decision chọn)",
+    "Role OIDC đã cấu hình"
+   ],
+   "rules": [
+    "R-12"
+   ],
+   "outputs": [
+    {
+     "name": "Môi trường sẵn sàng",
+     "type": "hạ tầng",
+     "receiver": "operator",
+     "where": "AWS",
+     "example": "apply xong ≤ 30 phút, phục vụ request demo"
+    },
+    {
+     "name": "Cảnh báo trước hạn",
+     "type": "thông báo",
+     "receiver": "operator",
+     "where": "≥ 1 kênh",
+     "example": "còn 30 phút tới expires_at"
+    },
+    {
+     "name": "Kết quả destroy",
+     "type": "thông báo + log",
+     "receiver": "operator",
+     "where": "≥ 1 kênh",
+     "example": "workflow destroy ≤ 60 phút sau hạn rồi báo 0 tài nguyên"
+    },
+    {
+     "name": "Kết quả script kiểm sạch",
+     "type": "stdout/exit",
+     "receiver": "operator",
+     "where": "terminal",
+     "example": "0 EKS, 0 NAT, 0 load balancer, 0 EBS, 0 Elastic IP mang tag dự án thì exit 0; còn sót thì in tên + lệnh xoá, exit khác 0"
+    },
+    {
+     "name": "Cảnh báo dự phòng ngoài GitHub",
+     "type": "SNS/EventBridge hoặc Budgets",
+     "receiver": "operator",
+     "where": "kênh không phụ thuộc GitHub",
+     "example": "còn tài nguyên mang tag dự án quá 48 giờ"
+    }
+   ],
+   "side_effects": [
+    "Tag expires_at được cập nhật khi extend",
+    "Destroy lỗi giữa chừng (ENI/LB do K8s tạo): script liệt kê tài nguyên sót, chạy lại được"
+   ],
+   "postconditions": [
+    "Không còn tài nguyên tính tiền sau buổi (M-11)",
+    "Không môi trường nào sống quá TTL + 1 giờ",
+    "Tổng chi AWS ≤ 50 USD"
+   ],
+   "errors": [
+    {
+     "condition": "Quá expires_at mà chưa destroy",
+     "system_response": "Workflow theo lịch destroy ≤ 60 phút",
+     "user_sees": "Thông báo kết quả",
+     "recoverable": "Tự động"
+    },
+    {
+     "condition": "Workflow theo lịch ngừng 48 giờ (GitHub tắt workflow repo lâu không hoạt động)",
+     "system_response": "Cảnh báo qua kênh không phụ thuộc GitHub",
+     "user_sees": "Thông báo cảnh báo",
+     "recoverable": "Có, operator destroy tay"
+    },
+    {
+     "condition": "Destroy kẹt",
+     "system_response": "Script liệt kê tài nguyên sót + lệnh xoá",
+     "user_sees": "Danh sách tài nguyên",
+     "recoverable": "Có, chạy lại"
+    },
+    {
+     "condition": "Chạm ngưỡng ngân sách",
+     "system_response": "Cảnh báo qua 2 kênh",
+     "user_sees": "Thông báo",
+     "recoverable": "Có, operator dừng buổi"
+    }
+   ],
+   "edge_cases": [
+    "Gia hạn vượt 12 giờ bị từ chối (? thông báo lỗi chưa nêu)",
+    "Stream dài qua LB: idle timeout ≥ 300 s (AC-42)",
+    "Dự án nghỉ nhiều tuần: lưới an toàn phải còn hoạt động"
+   ],
+   "volume_timing": "Dựng ≤ 30 phút; TTL 6 giờ, tối đa 12 giờ; destroy ≤ 60 phút sau hạn.",
+   "owner_data": "Operator; AWS account của operator",
+   "source_of_info": "proposal",
+   "confidence": {
+    "score": 78,
+    "reason": "BR-21 và AC-34, AC-35, AC-50 chi tiết; còn ? về lệnh extend và state Terraform (tl-decision)."
+   }
+  }
+ ],
+ "rules": [
+  {
+   "id": "R-1",
+   "text": "Tính tiền theo token thật backend đã sinh, kể cả khi client ngắt hoặc stream đứt; request bị từ chối hoặc lỗi trước khi sinh token không bị tính.",
+   "condition": "nếu request đã sinh ≥ 1 token thì usage event dùng token thật (prompt + completion), không dùng max_tokens; nếu bị 4xx của gateway, 409/422, 429, 503 hoặc lỗi trước khi sinh token thì không có usage event",
+   "exceptions": [
+    "crashed_in_flight không tính tự động, chỉ tính khi operator backfill",
+    "cache hit tính theo R-10"
+   ],
+   "priority": "Cao: quyết định tiền",
+   "verified_by": [
+    "AC-3",
+    "AC-6",
+    "AC-13",
+    "AC-37",
+    "AC-47"
+   ],
+   "source": "BR-2"
+  },
+  {
+   "id": "R-2",
+   "text": "Ledger là số nguyên micro-credit, double-entry, append-only; sửa sai bằng bút toán đảo.",
+   "condition": "nếu ghi giao dịch thì tổng nợ = tổng có và số tiền = ceil(token × giá_phiên_bản / 1000) bằng số nguyên; nếu cần sửa thì tạo bút toán đảo mới, không UPDATE/DELETE",
+   "exceptions": [
+    "không có"
+   ],
+   "priority": "Cao: quyết định tiền",
+   "verified_by": [
+    "AC-13",
+    "AC-14",
+    "AC-51"
+   ],
+   "source": "BR-3, BR-4, BR-5"
+  },
+  {
+   "id": "R-3",
+   "text": "Mỗi (tenant, idempotency key) có tối đa 1 giao dịch; key client ưu tiên hơn request id.",
+   "condition": "nếu có header Idempotency-Key thì key = header, ngược lại key = request id; nếu key đã có giao dịch thì mọi lần ghi sau (event trùng, backfill) bị bỏ qua hoặc từ chối already billed",
+   "exceptions": [
+    "request rejected hoặc failed_before_tokens giải phóng key"
+   ],
+   "priority": "Cao: chặn tính tiền hai lần",
+   "verified_by": [
+    "AC-14",
+    "AC-46",
+    "AC-47"
+   ],
+   "source": "BR-5, BR-18"
+  },
+  {
+   "id": "R-4",
+   "text": "Ghi bản ghi bắt đầu trước khi gọi backend và ghi outbox trước [DONE]; không ghi được Postgres thì fail-closed.",
+   "condition": "nếu không ghi được bản ghi bắt đầu thì 503 ledger_unavailable và không gọi backend; nếu không ghi được outbox giữa stream thì gửi sự kiện lỗi ledger_unavailable rồi đóng; nếu started mà instance mất heartbeat 60 s (hoặc tuổi > stream tối đa + 5 phút) thì crashed_in_flight",
+   "exceptions": [
+    "request có event trong outbox luôn là completed"
+   ],
+   "priority": "Cao hơn tính sẵn sàng (chấp nhận gián đoạn để giữ toàn vẹn tiền)",
+   "verified_by": [
+    "AC-47",
+    "AC-52",
+    "AC-54"
+   ],
+   "source": "BR-19"
+  },
+  {
+   "id": "R-5",
+   "text": "Quota theo kỳ tháng lịch UTC; dùng quá T tối đa 10% thì phục vụ và ghi vượt hạn mức; chặn cứng ở 1,1×T.",
+   "condition": "nếu used < T thì bình thường; nếu T ≤ used < 1,1×T thì phục vụ, header x-quota-overage-tokens > 0 và ghi cờ vượt; nếu used ≥ 1,1×T thì 429 quota_hard_cap_exceeded; kỳ gán theo thời điểm request kết thúc",
+   "exceptions": [
+    "giá vượt hạn mức cấu hình được, mặc định bằng giá thường",
+    "chế độ suy giảm có thể vượt 1,1×T, đối soát liệt kê"
+   ],
+   "priority": "Trung bình",
+   "verified_by": [
+    "AC-10",
+    "AC-44",
+    "AC-45"
+   ],
+   "source": "BR-11, BR-15"
+  },
+  {
+   "id": "R-6",
+   "text": "Giữ chỗ token = prompt + max_tokens (mặc định theo model) và hoàn trả phần thừa trong ≤ 1 s.",
+   "condition": "nếu giữ chỗ > phần còn lại tới 1,1×T thì 429 quota_reservation_exceeded kèm remaining_tokens và không có Retry-After; sau 1 s không còn khoá giữ chỗ treo",
+   "exceptions": [
+    "không có"
+   ],
+   "priority": "Trung bình",
+   "verified_by": [
+    "AC-10",
+    "AC-53"
+   ],
+   "source": "proposal (UC-3, AC-10, AC-53)"
+  },
+  {
+   "id": "R-7",
+   "text": "Redis HA; mất hẳn Redis thì dùng limiter cục bộ = giới hạn tenant / N replica.",
+   "condition": "nếu Redis không truy cập được thì không request nào chờ > 1 s, dùng giới hạn tenant / N, chấp nhận lệch ≤ 10%, từ chối oan ≤ 5%; Redis về thì quay lại phân tán ≤ 30 s",
+   "exceptions": [
+    "không dùng OLAP làm bộ đếm dự phòng"
+   ],
+   "priority": "Thấp hơn R-4 (Redis fail-open có biên, ledger fail-closed)",
+   "verified_by": [
+    "AC-12",
+    "AC-29"
+   ],
+   "source": "BR-13"
+  },
+  {
+   "id": "R-8",
+   "text": "Mọi lỗi theo bảng mã BR-17, body kiểu OpenAI, luôn có x-request-id.",
+   "condition": "nếu từ chối thì dùng đúng mã HTTP + error.code trong BR-17; response thành công có x-quota-used-tokens, x-quota-limit-tokens, x-quota-overage-tokens",
+   "exceptions": [
+    "429 quota_reservation_exceeded không có Retry-After; 503 upstream_unavailable chưa nêu Retry-After (PC-3)"
+   ],
+   "priority": "Trung bình",
+   "verified_by": [
+    "AC-7",
+    "AC-8",
+    "AC-36",
+    "AC-37",
+    "AC-38",
+    "AC-39",
+    "AC-40",
+    "AC-41"
+   ],
+   "source": "BR-7, BR-17"
+  },
+  {
+   "id": "R-9",
+   "text": "Không mất request chỉ áp cho request chưa bắt đầu stream; stream đang chạy mà đứt thì báo stream_interrupted và đếm riêng.",
+   "condition": "nếu lỗi trước khi gửi byte đầu thì retry sang backend khác; nếu lỗi sau khi đã gửi token thì đúng 1 sự kiện lỗi rồi đóng, event gắn cờ interrupted",
+   "exceptions": [
+    "không có"
+   ],
+   "priority": "Cao: tránh cam kết sai",
+   "verified_by": [
+    "AC-6",
+    "AC-5"
+   ],
+   "source": "BR-9"
+  },
+  {
+   "id": "R-10",
+   "text": "Cache cách ly tuyệt đối theo tenant + model, có TTL; cache hit tính ceil(tỉ lệ × (prompt mới + completion đã lưu)).",
+   "condition": "nếu hit thì tính theo tỉ lệ đang cấu hình (mặc định 0,10) tại thời điểm hit và ghi tỉ lệ vào giao dịch; nếu quá TTL hoặc khác tenant/model thì miss",
+   "exceptions": [
+    "đổi tỉ lệ không sửa giao dịch cũ"
+   ],
+   "priority": "Cao: cách ly dữ liệu",
+   "verified_by": [
+    "AC-18",
+    "AC-30",
+    "AC-48",
+    "AC-49"
+   ],
+   "source": "BR-12, BR-20"
+  },
+  {
+   "id": "R-11",
+   "text": "Mọi image phải qua cổng Trivy.",
+   "condition": "nếu có CVE CRITICAL/HIGH đã có bản vá, cấu hình sai HIGH+, hoặc secret thì chặn merge; nếu lỗ hổng chưa có bản vá thì không chặn nhưng ghi báo cáo",
+   "exceptions": [
+    "ngoại lệ có lý do và ngày hết hạn"
+   ],
+   "priority": "Cao",
+   "verified_by": [
+    "AC-31",
+    "AC-32",
+    "AC-33"
+   ],
+   "source": "BR-14"
+  },
+  {
+   "id": "R-12",
+   "text": "Môi trường AWS có TTL tự destroy.",
+   "condition": "nếu now > expires_at thì workflow theo lịch destroy trong ≤ 60 phút; nếu còn 30 phút thì cảnh báo; nếu còn tài nguyên mang tag dự án > 48 giờ thì cảnh báo ngoài GitHub",
+   "exceptions": [
+    "gia hạn tối đa tổng 12 giờ"
+   ],
+   "priority": "Cao: giữ ngân sách 50 USD",
+   "verified_by": [
+    "AC-34",
+    "AC-35",
+    "AC-50"
+   ],
+   "source": "BR-21"
+  },
+  {
+   "id": "R-13",
+   "text": "Không con số nào vào README/CV nếu thiếu dữ liệu thô, phần cứng, phiên bản, phương pháp; module sau chỉ bắt đầu khi module trước có số đo.",
+   "condition": "nếu số đo không đạt target thì README ghi số thật, lý do, hướng tối ưu",
+   "exceptions": [
+    "không có"
+   ],
+   "priority": "Cao: tính trung thực",
+   "verified_by": [
+    "AC-4",
+    "AC-21",
+    "AC-22",
+    "AC-28"
+   ],
+   "source": "BR-1, BR-8"
+  },
+  {
+   "id": "R-14",
+   "text": "Giá theo model là micro-credit/1.000 token có phiên bản; mỗi giao dịch ghi price_version.",
+   "condition": "nếu ghi giao dịch thì dùng phiên bản giá hiệu lực và lưu price_version",
+   "exceptions": [
+    "không có"
+   ],
+   "priority": "Trung bình",
+   "verified_by": [
+    "AC-13"
+   ],
+   "source": "BR-6, BR-16"
+  }
+ ],
+ "traceability": [
+  {
+   "objective": "Có đủ số đo thật M-1 đến M-11 trong README, mỗi số kèm phương pháp tái lập",
+   "metrics": [
+    "M-1",
+    "M-2",
+    "M-3",
+    "M-4",
+    "M-5",
+    "M-6",
+    "M-7",
+    "M-8",
+    "M-9",
+    "M-10",
+    "M-11"
+   ],
+   "use_cases": [
+    "UC-1",
+    "UC-2",
+    "UC-3",
+    "UC-4",
+    "UC-5",
+    "UC-6",
+    "UC-7"
+   ],
+   "acs": [
+    "AC-4",
+    "AC-6",
+    "AC-16",
+    "AC-19",
+    "AC-21",
+    "AC-22",
+    "AC-24",
+    "AC-28"
+   ],
+   "ios": [
+    "IO-1",
+    "IO-3",
+    "IO-5",
+    "IO-6",
+    "IO-7",
+    "IO-9",
+    "IO-10"
+   ],
+   "rules": [
+    "R-13"
+   ],
+   "tech": [
+    "chưa có trong hệ thống (repo chỉ có thư mục rỗng src/contexts/llm_gateway, src/contexts/billing, databases/migrations)"
+   ]
+  },
+  {
+   "objective": "Có kịch bản system design cấp Senior cho rate limiter HA, sổ cái có đối soát độc lập, đo hiệu năng inference",
+   "metrics": [
+    "M-3",
+    "M-5",
+    "M-8"
+   ],
+   "use_cases": [
+    "UC-3",
+    "UC-4",
+    "UC-5",
+    "UC-7"
+   ],
+   "acs": [
+    "AC-9",
+    "AC-12",
+    "AC-13",
+    "AC-14",
+    "AC-16",
+    "AC-29",
+    "AC-47",
+    "AC-52"
+   ],
+   "ios": [
+    "IO-2",
+    "IO-4",
+    "IO-5",
+    "IO-6",
+    "IO-7",
+    "IO-8",
+    "IO-10"
+   ],
+   "rules": [
+    "R-1",
+    "R-2",
+    "R-3",
+    "R-4",
+    "R-7"
+   ],
+   "tech": [
+    "chưa có trong hệ thống (repo chỉ có thư mục rỗng src/contexts/llm_gateway, src/contexts/billing, databases/migrations)"
+   ]
+  },
+  {
+   "objective": "Có phần vận hành đúng thực hành: Terraform, ArgoCD, Trivy, kiểm soát chi phí cloud",
+   "metrics": [
+    "M-9",
+    "M-11"
+   ],
+   "use_cases": [
+    "UC-8",
+    "UC-10",
+    "UC-11"
+   ],
+   "acs": [
+    "AC-25",
+    "AC-26",
+    "AC-31",
+    "AC-32",
+    "AC-33",
+    "AC-34",
+    "AC-35",
+    "AC-42",
+    "AC-50"
+   ],
+   "ios": [
+    "IO-11",
+    "IO-12"
+   ],
+   "rules": [
+    "R-11",
+    "R-12"
+   ],
+   "tech": [
+    "chưa có trong hệ thống (repo chỉ có thư mục rỗng src/contexts/llm_gateway, src/contexts/billing, databases/migrations)"
+   ]
+  },
+  {
+   "objective": "Repo đủ để ứng tuyển song song Grab (Payments) và NVIDIA (NIM)",
+   "metrics": [
+    "M-10"
+   ],
+   "use_cases": [
+    "UC-9"
+   ],
+   "acs": [
+    "AC-27",
+    "AC-28"
+   ],
+   "ios": [],
+   "rules": [
+    "R-13"
+   ],
+   "tech": [
+    "chưa có trong hệ thống (repo chỉ có thư mục rỗng src/contexts/llm_gateway, src/contexts/billing, databases/migrations)"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "id": "G-1",
+   "kind": "evidence",
+   "description": "Repo chưa có mã: src/contexts/llm_gateway, src/contexts/billing, databases/migrations chỉ là thư mục rỗng nên mọi tương ứng kỹ thuật ghi là chưa có trong hệ thống.",
+   "impact": "Không có ràng buộc từ code cũ; tl-decision tự do chọn nhưng cũng không có bằng chứng tái dùng.",
+   "ask": "tl-decision",
+   "blocking": false
+  },
+  {
+   "id": "G-2",
+   "kind": "business",
+   "description": "Cache hit có được tính vào hạn mức quota T của tenant không, và tính bao nhiêu token (PC-1).",
+   "impact": "Nếu bỏ trống, tenant dùng cache có thể không bao giờ chạm quota dù được tính tiền; IO-5 và IO-9 chưa chốt được trường quota_used cho cache hit. Đã được PO xác nhận (2026-11-28), chỉ còn cập nhật IO khi tl-decision dùng.",
+   "ask": "PO",
+   "blocking": false
+  },
+  {
+   "id": "G-3",
+   "kind": "technical",
+   "description": "Thứ tự các bước đầu request: request bị 401 chưa biết tenant; request bị 429 vẫn ghi bản ghi bắt đầu trạng thái rejected (BR-19) nên tenant ồn ào gửi gấp 10 lần giới hạn sẽ tạo nhiều lần ghi Postgres trước khi bị từ chối.",
+   "impact": "Có thể ảnh hưởng p99 overhead (M-1) và độ chịu tải khi bị spam 429; không đổi hành vi nghiệp vụ.",
+   "ask": "tl-decision",
+   "blocking": false
+  },
+  {
+   "id": "G-4",
+   "kind": "technical",
+   "description": "Nơi lưu heartbeat của instance gateway (U-30): nếu nằm trong Postgres thì lúc Postgres sập 60 s mọi request đang chạy có thể bị coi nhầm crashed_in_flight.",
+   "impact": "Kết quả tiền cuối cùng vẫn đúng nhờ quy tắc event trong outbox là completed, nhưng báo cáo đối soát có thể liệt kê nhầm.",
+   "ask": "tl-decision (U-30 do tester-scan chuyển)",
+   "blocking": false
+  },
+  {
+   "id": "G-5",
+   "kind": "technical",
+   "description": "Idempotency-Key: giới hạn độ dài/ký tự của key và cách so sánh body giống hay khác (chuẩn hoá khoảng trắng, thứ tự khoá).",
+   "impact": "Ảnh hưởng ca 409 idempotency_replayed so với 422 idempotency_key_reuse; không ảnh hưởng tính đúng của tiền.",
+   "ask": "tl-decision",
+   "blocking": false
+  },
+  {
+   "id": "G-6",
+   "kind": "business",
+   "description": "Request vắt qua ranh hạn mức T: phần dưới T và phần trên T được tách thành hai bút toán hay một giao dịch có cờ vượt; giá vượt dùng chung giá thường theo mặc định (BR-11).",
+   "impact": "Ảnh hưởng cách ghi cờ vượt hạn mức và số liệu x-quota-overage-tokens; đề xuất tách theo token (PC-6). Đã được PO xác nhận (2026-11-28), chỉ còn cập nhật IO khi tl-decision dùng.",
+   "ask": "PO",
+   "blocking": false
+  },
+  {
+   "id": "G-7",
+   "kind": "technical",
+   "description": "Báo cáo đối soát: định dạng file, nơi lưu và cửa sổ trễ mặc định cho event đến muộn qua ranh kỳ.",
+   "impact": "Người đọc báo cáo (Payments) cần định dạng ổn định; không đổi hành vi nghiệp vụ.",
+   "ask": "tl-decision",
+   "blocking": false
+  },
+  {
+   "id": "G-8",
+   "kind": "technical",
+   "description": "U-28: dấu failed_ledger chỉ nằm trong bộ nhớ một replica; retry rơi vào replica khác có thể nhận 409 idempotency_in_progress cho đến ngưỡng thời gian.",
+   "impact": "Không sai tiền; AC-52 chỉ quyết định rõ khi test dùng 1 replica; cần ghi số replica trong test.",
+   "ask": "tl-decision (U-28 tester-scan chuyển theo proposal-approval)",
+   "blocking": false
+  },
+  {
+   "id": "G-9",
+   "kind": "technical",
+   "description": "U-29: backfill chạy chen lúc retry cùng key đang chạy: thứ tự ghi ledger, unique (tenant, key) và bản ghi bắt đầu mới cạnh bản ghi crashed_in_flight chưa nêu.",
+   "impact": "Có thể tính theo số token operator nhập thay vì token thật của retry; không tính hai lần.",
+   "ask": "tl-decision (U-29 tester-scan chuyển theo proposal-approval)",
+   "blocking": false
+  },
+  {
+   "id": "G-10",
+   "kind": "technical",
+   "description": "Harness benchmark: xử lý khi có ít hơn 7 đêm lịch sử và định dạng artifact kết quả.",
+   "impact": "14 đêm đầu của M-6 có thể không có đường so sánh; cần quy tắc khởi động.",
+   "ask": "tl-decision",
+   "blocking": false
+  },
+  {
+   "id": "G-11",
+   "kind": "technical",
+   "description": "Pipeline Trivy: hành vi khi mục chấp nhận ngoại lệ hết hạn (có chặn trở lại ngay không) và chọn GHCR hay ECR.",
+   "impact": "Ảnh hưởng độ tin cậy của cổng bảo mật.",
+   "ask": "tl-decision",
+   "blocking": false
+  },
+  {
+   "id": "G-12",
+   "kind": "scope",
+   "description": "UC-8 (KEDA, chaos, SLO) và UC-9 (demo một lệnh) chưa có hợp đồng IO riêng ở bản này vì tập trung vào các luồng chính theo yêu cầu.",
+   "impact": "tl-decision phải tự suy IO cho Helm/ArgoCD/KEDA và lệnh demo từ UC/AC; ít rủi ro sai nghiệp vụ.",
+   "ask": "tl-decision hoặc vòng bridge sau nếu cần",
+   "blocking": false
+  },
+  {
+   "id": "G-13",
+   "kind": "business",
+   "description": "Stream có gửi chunk usage cuối cho client không (OpenAI chỉ gửi khi client bật stream_options.include_usage) (PC-4).",
+   "impact": "Ảnh hưởng độ tương thích SDK; không đổi tiền vì tiền ghi ở outbox. Đã được PO xác nhận (2026-11-28), chỉ còn cập nhật IO khi tl-decision dùng.",
+   "ask": "PO",
+   "blocking": false
+  },
+  {
+   "id": "G-14",
+   "kind": "business",
+   "description": "503 upstream_unavailable có kèm Retry-After không (BR-17 chỉ nêu cho overloaded và ledger_unavailable) (PC-3).",
+   "impact": "SDK client không biết chờ bao lâu khi mọi backend chết. Đã được PO xác nhận (2026-11-28), chỉ còn cập nhật IO khi tl-decision dùng.",
+   "ask": "PO",
+   "blocking": false
+  }
+ ],
+ "po_confirmations": [
+  {
+   "ref": "PC-1",
+   "proposal": "Khi tenant được trả lời từ cache (cache hit), số token tính tiền cho request đó (ví dụ 50 token) cũng được cộng vào mức dùng quota của tenant, để quota và ledger khớp nhau. Đây là đề xuất của tôi, proposal chưa nói.",
+   "status": "CONFIRMED",
+   "po_note": "PO (Tuấn) xác nhận Đúng trực tiếp trong phiên 2026-11-28, không đổi gì."
+  },
+  {
+   "ref": "PC-2",
+   "proposal": "Khi operator bù tiền cho request chết giữa chừng (backfill): (a) giao dịch bù thuộc kỳ quota của thời điểm request bắt đầu, vì request không có thời điểm kết thúc; (b) hệ thống ghi lại ai chạy lệnh và lý do (nhập tay), để người đọc báo cáo Payments truy được. Đề xuất, proposal chưa nói.",
+   "status": "CONFIRMED",
+   "po_note": "PO (Tuấn) xác nhận Đúng trực tiếp trong phiên 2026-11-28, không đổi gì."
+  },
+  {
+   "ref": "PC-3",
+   "proposal": "Khi mọi backend đều chết (503 upstream_unavailable), phản hồi có kèm Retry-After mặc định vài giây (cấu hình được) như các lỗi 503 khác.",
+   "status": "CONFIRMED",
+   "po_note": "PO (Tuấn) xác nhận Đúng trực tiếp trong phiên 2026-11-28, không đổi gì."
+  },
+  {
+   "ref": "PC-4",
+   "proposal": "Stream chỉ gửi chunk usage cuối cho client khi client yêu cầu (đúng cách OpenAI làm); việc tính tiền không phụ thuộc điều này.",
+   "status": "CONFIRMED",
+   "po_note": "PO (Tuấn) xác nhận Đúng trực tiếp trong phiên 2026-11-28, không đổi gì."
+  },
+  {
+   "ref": "PC-5",
+   "proposal": "Dùng một tên chuẩn là 'bản ghi bắt đầu' thay cho việc lúc gọi 'access log', lúc gọi 'bản ghi request bắt đầu' trong tài liệu và README.",
+   "status": "CONFIRMED",
+   "po_note": "PO (Tuấn) xác nhận Đúng trực tiếp trong phiên 2026-11-28, không đổi gì."
+  },
+  {
+   "ref": "PC-6",
+   "proposal": "Request vắt qua hạn mức T được tính thành hai phần: phần trong hạn mức và phần vượt, mỗi phần có cờ riêng trong cùng một giao dịch, giá vượt mặc định bằng giá thường (BR-11).",
+   "status": "CONFIRMED",
+   "po_note": "PO (Tuấn) xác nhận Đúng trực tiếp trong phiên 2026-11-28, không đổi gì."
+  }
+ ],
+ "confidence": {
+  "score": 81,
+  "raw": 81,
+  "weighted_avg": 81,
+  "dimensions": [
+   {
+    "name": "Độ rõ nghiệp vụ",
+    "score": 18,
+    "reason": "PO xác nhận cả 6 điều đề xuất (PC-1..PC-6), không đổi phạm vi; còn lại là chi tiết kỹ thuật cho tl-decision."
+   },
+   {
+    "name": "Độ đầy đủ IO",
+    "score": 16,
+    "reason": "Các trường phụ của IO-2, 3, 5, 8, 9 đã chốt; còn ? về ngưỡng, định dạng báo cáo, và UC-8, UC-9 chưa có IO riêng (G-12)."
+   },
+   {
+    "name": "Thuật ngữ nhất quán",
+    "score": 18,
+    "reason": "PC-5 xác nhận dùng một tên chuẩn là bản ghi bắt đầu."
+   },
+   {
+    "name": "Bằng chứng từ repo",
+    "score": 13,
+    "reason": "Đã kiểm chứng bằng lệnh ls rằng repo không có mã; mọi tương ứng kỹ thuật là chưa có nên không có bằng chứng tái dùng, chỉ có bằng chứng từ tài liệu proposal."
+   },
+   {
+    "name": "Gap đã kiểm soát",
+    "score": 16,
+    "reason": "Gap kinh doanh G-2, G-6, G-13, G-14 đã được PO trả lời; còn lại là gap kỹ thuật non-blocking có người nhận."
+   }
+  ],
+  "caps_applied": [],
+  "reason": "Không còn gap hoặc câu hỏi blocking, không còn PENDING; bằng chứng từ repo vẫn thấp vì repo trống.",
+  "to_reach_threshold": ""
+ },
+ "questions": [
+  {
+   "id": "Q1",
+   "text": "Tenant được trả lời từ cache thì mức dùng quota của họ có tăng không, và tăng bằng đúng số token đã tính tiền (ví dụ 50) hay không tăng?",
+   "ask": "PO / Owner",
+   "affects": [
+    "IO-5",
+    "IO-9",
+    "R-5",
+    "PC-1"
+   ],
+   "if_answers": [
+    {
+     "answer": "Tăng bằng số token đã tính tiền",
+     "effect": "IO-5 giữ như đề xuất; độ tự tin 76 → 78"
+    },
+    {
+     "answer": "Không tăng quota",
+     "effect": "thêm quy tắc cache hit miễn quota; sửa IO-5, IO-9; độ tự tin giữ 76"
+    }
+   ],
+   "blocking": false,
+   "answered": "PO (Tuấn) trả lời trong phiên 2026-11-28: chấp nhận đúng đề xuất ở PC-1; nhánh đầu của if_answers được áp dụng."
+  },
+  {
+   "id": "Q2",
+   "text": "Khi bù tiền bằng lệnh backfill, bạn muốn tính vào kỳ quota nào và có cần ghi người chạy lệnh cùng lý do không?",
+   "ask": "PO / Owner",
+   "affects": [
+    "IO-8",
+    "R-3",
+    "PC-2"
+   ],
+   "if_answers": [
+    {
+     "answer": "Kỳ lúc request bắt đầu; ghi người chạy và lý do",
+     "effect": "giữ IO-8; độ tự tin 76 → 78"
+    },
+    {
+     "answer": "Kỳ lúc chạy lệnh; không cần ghi người chạy",
+     "effect": "đổi trường kỳ trong IO-8, bỏ operator_id; báo cáo đối soát cần thêm mục lệch kỳ"
+    }
+   ],
+   "blocking": false,
+   "answered": "PO (Tuấn) trả lời trong phiên 2026-11-28: chấp nhận đúng đề xuất ở PC-2; nhánh đầu của if_answers được áp dụng."
+  },
+  {
+   "id": "Q3",
+   "text": "Khi client không yêu cầu, stream có cần gửi chunk tổng số token ở cuối không?",
+   "ask": "PO / Owner",
+   "affects": [
+    "IO-2",
+    "PC-4"
+   ],
+   "if_answers": [
+    {
+     "answer": "Chỉ gửi khi client yêu cầu (như OpenAI)",
+     "effect": "giữ IO-2"
+    },
+    {
+     "answer": "Luôn gửi",
+     "effect": "thêm chunk usage vào AC-1; có thể lệch SDK, cần kiểm tra"
+    }
+   ],
+   "blocking": false,
+   "answered": "PO (Tuấn) trả lời trong phiên 2026-11-28: chấp nhận đúng đề xuất ở PC-3; nhánh đầu của if_answers được áp dụng."
+  },
+  {
+   "id": "Q4",
+   "text": "Khi mọi backend chết, phản hồi 503 có nên báo client chờ bao nhiêu giây thử lại không?",
+   "ask": "PO / Owner",
+   "affects": [
+    "IO-3",
+    "R-8",
+    "PC-3"
+   ],
+   "if_answers": [
+    {
+     "answer": "Có, vài giây cấu hình được",
+     "effect": "thêm Retry-After vào IO-3"
+    },
+    {
+     "answer": "Không",
+     "effect": "giữ nguyên BR-17; ghi vào README"
+    }
+   ],
+   "blocking": false,
+   "answered": "PO (Tuấn) trả lời trong phiên 2026-11-28: chấp nhận đúng đề xuất ở PC-4; nhánh đầu của if_answers được áp dụng."
+  },
+  {
+   "id": "Q5",
+   "text": "Request vắt qua hạn mức T nên được tách thành hai phần (trong hạn mức và vượt) hay tính nguyên cả request là vượt?",
+   "ask": "PO / Owner",
+   "affects": [
+    "IO-5",
+    "IO-6",
+    "PC-6"
+   ],
+   "if_answers": [
+    {
+     "answer": "Tách hai phần",
+     "effect": "IO-6 có hai dòng token; AC-10 khớp"
+    },
+    {
+     "answer": "Nguyên request là vượt",
+     "effect": "đổi cờ over_quota thành boolean; sửa AC-10"
+    }
+   ],
+   "blocking": false,
+   "answered": "PO (Tuấn) trả lời trong phiên 2026-11-28: chấp nhận đúng đề xuất ở PC-5; nhánh đầu của if_answers được áp dụng."
+  },
+  {
+   "id": "Q6",
+   "text": "Bạn có chấp nhận dùng thống nhất tên 'bản ghi bắt đầu' (thay cho 'access log') trong mọi tài liệu không?",
+   "ask": "PO / Owner",
+   "affects": [
+    "Từ điển",
+    "PC-5"
+   ],
+   "if_answers": [
+    {
+     "answer": "Có",
+     "effect": "chốt thuật ngữ; không cần đổi AC"
+    },
+    {
+     "answer": "Không, giữ cả hai tên",
+     "effect": "từ điển ghi hai tên đồng nghĩa; giữ nguyên"
+    }
+   ],
+   "blocking": false,
+   "answered": "PO (Tuấn) trả lời trong phiên 2026-11-28: chấp nhận đúng đề xuất ở PC-6; nhánh đầu của if_answers được áp dụng."
+  }
+ ],
+ "loop_history": [
+  {
+   "round": 1,
+   "trigger": "Lần chạy đầu của biz-tech-bridge sau CỔNG 1 (proposal-approval 5193ae0, po-decision v7).",
+   "change": "Dò UC/AC/BR, lập từ điển 20 thuật ngữ, 12 hợp đồng IO, 14 quy tắc, ma trận truy vết, 14 gap, 6 điều cần PO xác nhận.",
+   "confidence_before": 0,
+   "confidence_after": 76
+  },
+  {
+   "round": 2,
+   "trigger": "PO (Tuấn) xác nhận Đúng cả 6 điều đề xuất PC-1..PC-6 trong phiên 2026-11-28.",
+   "change": "PC-1..PC-6 chuyển CONFIRMED; điền answered cho Q1..Q6; IO-8 đổi source_of_info sang PO đã xác nhận; chấm lại độ tự tin; không đổi phạm vi, UC, AC.",
+   "confidence_before": 76,
+   "confidence_after": 81
+  }
+ ]
+}

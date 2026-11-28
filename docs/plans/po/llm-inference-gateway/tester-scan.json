@@ -1,0 +1,160 @@
+{
+  "meta": {
+    "step": "tester-scan",
+    "slug": "llm-inference-gateway",
+    "mode": "full",
+    "version": 5,
+    "created_at": "2026-11-28",
+    "updated_at": "2026-11-28",
+    "status": "READY",
+    "inputs": [
+      { "path": "docs/plans/po/llm-inference-gateway/po-decision.json", "sha": "9d136d254dd4f6197b3e19f9815bd91c0212b76f" },
+      { "path": "docs/plans/po/llm-inference-gateway/po-thinking.json", "sha": "d1e670f944cbe1eea51ea3b9de9226b3ad4d14f3" }
+    ],
+    "validated": "tool"
+  },
+  "verdict": "READY",
+  "personas": [
+    { "id": "P1", "name": "Dev ứng dụng của tenant (người mới với gateway này)", "goal": "Đổi base_url của SDK OpenAI sang gateway và chạy được chat stream trong vài phút.", "context": "SDK OpenAI Python có retry tự động, thường để max_tokens lớn, có thể gửi Idempotency-Key.", "skill_level": "Rành SDK OpenAI, không biết gì về quota/ledger của gateway.", "fears": ["Retry cùng Idempotency-Key bị chặn mãi sau khi request cũ chết", "Bị tính tiền cho stream lỗi", "Stream đứt mà SDK tưởng đã xong"], "journey": ["Biết tới: nhận API key + tên gói từ operator", "Lần đầu: gọi thử stream=true", "Lặp lại: chạy tải thật, chạm rate limit/quota", "Gặp lỗi: 401/404/409/429/503/stream đứt; có bảng mã lỗi BR-17", "Rời đi: bỏ gateway nếu lỗi khó đoán hoặc bị tính tiền bất ngờ"] },
+    { "id": "P2", "name": "Dev tenant đang vội, gần hết quota cuối kỳ", "goal": "Chạy xong job batch trước deadline dù quota gần cạn.", "context": "Cuối kỳ, đã dùng 105% hạn mức, max_tokens=4096; SDK tự retry khi gặp 429.", "skill_level": "Thành thạo nhưng không có thời gian đọc docs.", "fears": ["429 bất ngờ ở 110%", "Không biết kỳ reset lúc nào", "Phần vượt bị tính tiền âm thầm"], "journey": ["Biết tới: quota theo kỳ tháng UTC (BR-15)", "Lần đầu: vượt T, thấy x-quota-overage-tokens", "Lặp lại: gửi tiếp, chạm 1,1 × T", "Gặp lỗi: 429 có mã phân biệt và Retry-After theo loại", "Rời đi: nhờ operator nâng gói"] },
+    { "id": "P3", "name": "Operator (chính chủ dự án) lúc 1 giờ sáng trên AWS", "goal": "Dựng môi trường AWS để demo/benchmark rồi xoá sạch, không vượt 50 USD.", "context": "Làm ngoài giờ, mệt, học Terraform/AWS lần đầu; có thể quên hoặc để dự án nghỉ nhiều tuần.", "skill_level": "Backend thành thạo, mới với Terraform/EKS.", "fears": ["Quên destroy", "Lưới an toàn tự destroy im lặng ngừng", "Backfill nhầm gây tính tiền hai lần"], "journey": ["Biết tới: README ghi apply/destroy và TTL 6 giờ", "Lần đầu: apply, demo", "Lặp lại: mỗi buổi demo/chaos/benchmark, gia hạn khi cần", "Gặp lỗi: destroy kẹt, gateway crash, phải backfill", "Rời đi: kết thúc buổi, tin rằng chi phí bằng 0"] },
+    { "id": "P4", "name": "Người xem repo (recruiter / interviewer) chạy demo trên máy thường", "goal": "Trong vài phút thấy hệ chạy thật và hiểu con số ở đâu ra.", "context": "Máy 8 GB RAM, Docker Desktop, có thể bận cổng; đọc README khoảng 1 phút.", "skill_level": "Không rành kỹ thuật hoặc rành nhưng thiếu kiên nhẫn.", "fears": ["Lệnh demo lỗi khó hiểu", "Phải cài thêm thứ gì", "Số liệu không kiểm chứng được"], "journey": ["Biết tới: link repo trong CV", "Lần đầu: clone và chạy một lệnh", "Lặp lại: thử đổi tham số, xem Grafana", "Gặp lỗi: thiếu RAM, cổng bận (tiền kiểm ≤ 30 s)", "Rời đi: đóng tab nếu không thấy kết quả sớm"] },
+    { "id": "P5", "name": "Người đọc báo cáo đối soát (interviewer Payments)", "goal": "Tin rằng ledger khớp usage thật, không mất, không tính hai lần, mọi ngoại lệ được phân loại.", "context": "Hỏi sâu về crashed_in_flight, backfill, reverse, Idempotency-Key, Postgres sập.", "skill_level": "Hiểu kế toán/payments, không đọc code Go.", "fears": ["Số 0 chỉ vì loại trừ ca khó", "Retry + backfill tính tiền hai lần", "Ngoại lệ không có người xử lý"], "journey": ["Biết tới: README ghi drift = 0 và 0 mất dấu chưa phân loại", "Lần đầu: mở báo cáo đối soát ba phía", "Lặp lại: hỏi ca crash rồi client retry cùng key", "Gặp lỗi: báo cáo có crashed_in_flight, biết cách xử lý (backfill/reverse)", "Rời đi: tin số vì quy tắc rõ"] }
+  ],
+  "testability": [
+    { "ref": "AC-1..AC-45, AC-48..AC-51, AC-53, AC-54", "status": "TESTABLE", "note": "Ngưỡng số, điều kiện và mã lỗi rõ; hai người đọc ra cùng kết luận pass/fail." },
+    { "ref": "AC-46", "status": "TESTABLE", "note": "Sáu ca (a)-(f) rõ." },
+    { "ref": "AC-47", "status": "TESTABLE", "note": "Có đủ (a)-(d): retry sau 70 s được phục vụ và backfill bị từ chối 'already billed' với exit code ≠ 0; không retry thì backfill tạo đúng 1 giao dịch với key K và gửi lại K nhận 409 idempotency_replayed. Quyết định pass/fail được từ văn bản." },
+    { "ref": "AC-52", "status": "TESTABLE", "note": "Có thời điểm: retry cùng key được phục vụ ngay khi Postgres chạy lại; phân loại ở lần đối soát đầu tiên sau đó. Chưa nêu số replica gateway khi test (U-28, Minor, chuyển tl-decision)." },
+    { "ref": "AC-16 / M-3", "status": "TESTABLE", "note": "Hai số báo riêng, crashed_in_flight định nghĩa bằng heartbeat." },
+    { "ref": "AC-28", "status": "AMBIGUOUS", "note": "Kiểm thủ công; design doc ~8 trang chưa có dung sai (Nit, không ảnh hưởng pass/fail chính)." },
+    { "ref": "BR-12, BR-15, BR-17, BR-21", "status": "AMBIGUOUS", "note": "Vẫn là giả định áp theo đề xuất AI, chờ Owner xác nhận ở CỔNG 1 (đã ghi trong assumptions)." }
+  ],
+  "findings": [
+    { "id": "U-1", "title": "[Đã xử lý] Kỳ quota không định nghĩa", "severity": "Nit", "confidence": { "score": 85, "reason": "BR-15, AC-44." }, "argument": "Đã xử lý; Owner xác nhận ở CỔNG 1.", "evidence": [{ "kind": "doc", "ref": "po-decision.json BR-15, AC-44" }], "recommendation": "Giữ.", "blocking": false, "persona": "P2", "fix": { "kind": "rewrite_ac", "target": "AC-44", "text": "Đã áp dụng." } },
+    { "id": "U-2", "title": "[Đã xử lý] Thiếu AC lỗi xác thực và đầu vào xấu", "severity": "Nit", "confidence": { "score": 85, "reason": "AC-36..AC-39." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json AC-36..AC-39" }], "recommendation": "Giữ.", "blocking": false, "persona": "P1", "fix": { "kind": "rewrite_ac", "target": "AC-38", "text": "Đã áp dụng." } },
+    { "id": "U-3", "title": "[Đã xử lý] Giữ chỗ quota gây 429 oan", "severity": "Nit", "confidence": { "score": 82, "reason": "AC-10." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json AC-10" }], "recommendation": "Giữ.", "blocking": false, "persona": "P2", "fix": { "kind": "rewrite_ac", "target": "AC-10", "text": "Đã áp dụng." } },
+    { "id": "U-4", "title": "[Đã xử lý] 429 không phân biệt nguyên nhân", "severity": "Nit", "confidence": { "score": 85, "reason": "BR-17, AC-45." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json BR-17, AC-45" }], "recommendation": "Giữ.", "blocking": false, "persona": "P2", "fix": { "kind": "rewrite_ac", "target": "AC-45", "text": "Đã áp dụng." } },
+    { "id": "U-5", "title": "[Đã xử lý] Chế độ suy giảm từ chối oan", "severity": "Nit", "confidence": { "score": 82, "reason": "AC-12, M-8." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json AC-12" }], "recommendation": "Giữ.", "blocking": false, "persona": "P1", "fix": { "kind": "rewrite_ac", "target": "AC-12", "text": "Đã áp dụng." } },
+    { "id": "U-6", "title": "[Đã xử lý] Retry của client và stream đứt", "severity": "Nit", "confidence": { "score": 85, "reason": "AC-6, AC-46, AC-51." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json AC-6, AC-46, AC-51" }], "recommendation": "Giữ.", "blocking": false, "hypothesis": true, "persona": "P1", "fix": { "kind": "rewrite_ac", "target": "AC-6", "text": "Đã áp dụng." } },
+    { "id": "U-7", "title": "[Đã xử lý] Không có request id cho client", "severity": "Nit", "confidence": { "score": 85, "reason": "AC-40." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json AC-40" }], "recommendation": "Giữ.", "blocking": false, "persona": "P3", "fix": { "kind": "rewrite_ac", "target": "AC-40", "text": "Đã áp dụng." } },
+    { "id": "U-8", "title": "[Đã xử lý] Semantic cache: mặc định, stream, cách ly, TTL", "severity": "Nit", "confidence": { "score": 75, "reason": "AC-48, AC-49, M-4." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json AC-48, AC-49" }], "recommendation": "Giữ.", "blocking": false, "hypothesis": true, "persona": "P1", "fix": { "kind": "change_metric", "target": "M-4", "text": "Đã áp dụng." } },
+    { "id": "U-9", "title": "[Đã xử lý] M-3 đo cái dễ đo", "severity": "Nit", "confidence": { "score": 85, "reason": "M-3, AC-16." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json M-3, AC-16" }], "recommendation": "Giữ.", "blocking": false, "persona": "P5", "fix": { "kind": "change_metric", "target": "M-3", "text": "Đã áp dụng." } },
+    { "id": "U-10", "title": "[Đã xử lý] Thuật ngữ tiền/credit lẫn lộn", "severity": "Nit", "confidence": { "score": 88, "reason": "BR-16, AC-13." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json BR-16, AC-13" }], "recommendation": "Giữ.", "blocking": false, "persona": "P5", "fix": { "kind": "rewrite_ac", "target": "AC-13", "text": "Đã áp dụng." } },
+    { "id": "U-11", "title": "[Đã xử lý] CI hằng đêm: ngưỡng hẹp, mâu thuẫn mức đồng thời", "severity": "Nit", "confidence": { "score": 80, "reason": "M-6, AC-21." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json M-6, AC-21" }], "recommendation": "Giữ.", "blocking": false, "persona": "P3", "fix": { "kind": "rewrite_ac", "target": "AC-21", "text": "Đã áp dụng." } },
+    { "id": "U-12", "title": "[Đã xử lý] Demo một lệnh trên Windows/macOS", "severity": "Nit", "confidence": { "score": 82, "reason": "AC-27." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json AC-27, M-10" }], "recommendation": "Giữ.", "blocking": false, "persona": "P4", "fix": { "kind": "rewrite_ac", "target": "AC-27", "text": "Đã áp dụng." } },
+    { "id": "U-13", "title": "[Đã xử lý] Quên destroy AWS", "severity": "Nit", "confidence": { "score": 75, "reason": "AC-34, AC-35, AC-50." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json AC-35, AC-50" }], "recommendation": "Giữ.", "blocking": false, "hypothesis": true, "persona": "P3", "fix": { "kind": "rewrite_ac", "target": "AC-35", "text": "Đã áp dụng." } },
+    { "id": "U-14", "title": "[Đã xử lý] Đầu vào cực đoan: body lớn, tiếng Việt/emoji", "severity": "Nit", "confidence": { "score": 70, "reason": "AC-41." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json AC-41" }], "recommendation": "Giữ.", "blocking": false, "hypothesis": true, "persona": "P1", "fix": { "kind": "rewrite_ac", "target": "AC-41", "text": "Đã áp dụng." } },
+    { "id": "U-15", "title": "[Đã xử lý] Stream dài qua LB AWS", "severity": "Nit", "confidence": { "score": 70, "reason": "AC-42." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json AC-42" }], "recommendation": "Giữ.", "blocking": false, "hypothesis": true, "persona": "P3", "fix": { "kind": "rewrite_ac", "target": "AC-42", "text": "Đã áp dụng." } },
+    { "id": "U-16", "title": "[Đã xử lý] README/biểu đồ", "severity": "Nit", "confidence": { "score": 72, "reason": "AC-28." }, "argument": "Đã xử lý; còn thiếu dung sai số trang design doc.", "evidence": [{ "kind": "doc", "ref": "po-decision.json AC-28" }], "recommendation": "Thêm '(6-10 trang)'.", "blocking": false, "hypothesis": true, "persona": "P4", "fix": { "kind": "rewrite_ac", "target": "AC-28", "text": "Tuỳ chọn thêm dung sai." } },
+    { "id": "U-17", "title": "[Đã xử lý] Request đang bay lúc crash không phân loại được", "severity": "Nit", "confidence": { "score": 88, "reason": "BR-19, AC-16, AC-47, AC-54." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json BR-19, AC-47, AC-54" }], "recommendation": "Giữ.", "blocking": false, "persona": "P5", "fix": { "kind": "rewrite_ac", "target": "AC-47", "text": "Đã áp dụng." } },
+    { "id": "U-18", "title": "[Đã xử lý] Idempotency-Key cho dùng miễn phí; BR-18 vs BR-5", "severity": "Nit", "confidence": { "score": 88, "reason": "BR-5, BR-18, AC-46." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json BR-18, AC-46" }], "recommendation": "Giữ.", "blocking": false, "persona": "P1", "fix": { "kind": "rewrite_ac", "target": "AC-46", "text": "Đã áp dụng." } },
+    { "id": "U-19", "title": "[Đã xử lý] Miễn giảm stream đứt không có luồng", "severity": "Nit", "confidence": { "score": 85, "reason": "AC-51." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json AC-51" }], "recommendation": "Giữ.", "blocking": false, "persona": "P1", "fix": { "kind": "rewrite_ac", "target": "AC-51", "text": "Đã áp dụng." } },
+    { "id": "U-20", "title": "[Đã xử lý] Tự destroy theo lịch có thể ngừng chạy", "severity": "Nit", "confidence": { "score": 65, "reason": "BR-21, AC-50." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json AC-50, BR-21" }], "recommendation": "Giữ.", "blocking": false, "hypothesis": true, "persona": "P3", "fix": { "kind": "rewrite_ac", "target": "AC-50", "text": "Đã áp dụng." } },
+    { "id": "U-21", "title": "[Đã xử lý] Retry-After và retry của SDK với quota_reservation_exceeded", "severity": "Nit", "confidence": { "score": 75, "reason": "BR-17, AC-53." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json AC-53" }], "recommendation": "Giữ.", "blocking": false, "hypothesis": true, "persona": "P2", "fix": { "kind": "rewrite_ac", "target": "AC-53", "text": "Đã áp dụng." } },
+    { "id": "U-22", "title": "[Đã xử lý] Hai lần ghi DB trên đường nóng; Postgres không khả dụng", "severity": "Nit", "confidence": { "score": 85, "reason": "M-1, AC-52, BR-19." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json M-1, AC-52" }], "recommendation": "Giữ.", "blocking": false, "persona": "P3", "fix": { "kind": "rewrite_ac", "target": "AC-52", "text": "Đã áp dụng." } },
+    { "id": "U-23", "title": "[Đã xử lý] AC-43 thiếu mức tải", "severity": "Nit", "confidence": { "score": 85, "reason": "AC-43." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json AC-43" }], "recommendation": "Giữ.", "blocking": false, "persona": "P3", "fix": { "kind": "rewrite_ac", "target": "AC-43", "text": "Đã áp dụng." } },
+    { "id": "U-24", "title": "[Đã xử lý] Sự kiện lỗi khi Postgres sập giữa stream", "severity": "Nit", "confidence": { "score": 85, "reason": "BR-19, AC-52." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json AC-52, BR-19" }], "recommendation": "Giữ.", "blocking": false, "hypothesis": true, "persona": "P1", "fix": { "kind": "rewrite_ac", "target": "AC-52", "text": "Đã áp dụng." } },
+    { "id": "U-25", "title": "[Đã xử lý] Ngữ nghĩa Idempotency-Key: request thất bại, đua đồng thời, replay trước ledger", "severity": "Nit", "confidence": { "score": 88, "reason": "BR-18, AC-46 (a)-(f)." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json BR-18, AC-46" }], "recommendation": "Giữ.", "blocking": false, "persona": "P1", "fix": { "kind": "rewrite_ac", "target": "AC-46", "text": "Đã áp dụng." } },
+    { "id": "U-26", "title": "[Đã xử lý] Ngưỡng crashed_in_flight và transaction nguyên tử", "severity": "Nit", "confidence": { "score": 88, "reason": "BR-19, UC-5, AC-54." }, "argument": "Đã xử lý.", "evidence": [{ "kind": "doc", "ref": "po-decision.json BR-19, AC-54" }], "recommendation": "Giữ.", "blocking": false, "persona": "P5", "fix": { "kind": "rewrite_ac", "target": "AC-54", "text": "Đã áp dụng." } },
+    {
+      "id": "U-27",
+      "title": "[Đã xử lý] Key của request chết giữa chừng bị giữ; backfill khác khoá với client key",
+      "severity": "Nit",
+      "confidence": { "score": 88, "reason": "BR-18, UC-5, AC-47 (c)(d), AC-52 đọc trực tiếp; Q10 do Owner chọn (a)." },
+      "argument": "v7 xử lý cả ba hệ quả của vòng 4. (1) Key: request mới gặp key ở started mà instance mất heartbeat > 60 s, hoặc gateway đã đánh dấu failed_ledger, thì bản ghi cũ coi là crashed_in_flight ngay lúc tra cứu và key không bị dùng. (2) Khoá backfill: UC-5 và BR-18 thống nhất dùng idempotency key của request gốc; nếu key đã có giao dịch thì lệnh từ chối 'already billed', exit code ≠ 0, không tạo giao dịch; AC-47(c) kiểm đúng kịch bản retry rồi backfill, ledger còn 1 giao dịch cho K, nên không tính hai lần. (3) AC-52 nêu retry cùng key được phục vụ ngay khi Postgres chạy lại (không chờ 20 phút) và bản ghi cũ phân loại ở lần đối soát đầu sau đó. Pass/fail quyết định được từ văn bản.",
+      "evidence": [{ "kind": "doc", "ref": "po-decision.json BR-18, BR-19, UC-5.alt_flows, AC-47(c)(d), AC-52" }],
+      "recommendation": "Giữ; các chi tiết triển khai còn lại ở U-28, U-29, U-30.",
+      "affects": ["BR-18", "UC-5", "AC-47", "AC-52"],
+      "blocking": false,
+      "persona": "P5",
+      "lens": "Lỗi & phục hồi; niềm tin tài chính",
+      "fix": { "kind": "rewrite_ac", "target": "BR-18, UC-5, AC-47, AC-52", "text": "Đã áp dụng." }
+    },
+    {
+      "id": "U-28",
+      "title": "Dấu failed_ledger chỉ nằm trong bộ nhớ của một replica; retry rơi vào replica khác có thể nhận 409 idempotency_in_progress đến khi hết ngưỡng 20 phút",
+      "severity": "Minor",
+      "confidence": { "score": 62, "reason": "AC-52 và BR-18 nêu 'gateway đánh dấu trong bộ nhớ'; phân phối retry qua nhiều replica là suy luận từ UC-3 (3 replica)." },
+      "argument": "Replica A đánh dấu failed_ledger trong bộ nhớ nhưng khi Postgres hồi phục, một replica khác nhận retry cùng K chỉ thấy bản ghi ở started và heartbeat của A còn sống, nên trả 409 in_progress. Không gây sai tiền (không tính hai lần, không mất bản ghi) nhưng AC-52 chỉ quyết định được rõ khi test dùng 1 replica. Cách lưu dấu (ghi lại vào Postgres ngay khi chạy lại, hay giao thức giữa replica) là chi tiết triển khai.",
+      "evidence": [{ "kind": "doc", "ref": "po-decision.json AC-52, BR-18, UC-3 (3 replica)" }],
+      "recommendation": "chuyển cho tl-decision: chọn cách persist dấu failed_ledger khi Postgres chạy lại; ghi số replica trong test AC-52.",
+      "affects": ["AC-52", "BR-18"],
+      "blocking": false,
+      "hypothesis": true,
+      "persona": "P1",
+      "lens": "Lỗi & phục hồi",
+      "fix": { "kind": "rewrite_ac", "target": "AC-52", "text": "Thêm vào Given: 'chạy với 3 replica gateway; retry được gửi tới replica khác replica đã đánh dấu failed_ledger' và Then giữ nguyên (được phục vụ trong ≤ 30 s sau khi Postgres chạy lại)." }
+    },
+    {
+      "id": "U-29",
+      "title": "Retry đang chạy (đã claim key K) trong lúc operator chạy backfill cho bản ghi cũ: thứ tự ghi ledger và unique (tenant, key) chưa nêu",
+      "severity": "Minor",
+      "confidence": { "score": 60, "reason": "AC-47(c) kiểm retry xong rồi backfill; ca backfill chen giữa lúc retry chưa ghi event suy từ BR-18 và UC-5." },
+      "argument": "Retry đã claim key nhưng chưa ghi event; backfill chạy lúc này thấy key chưa có giao dịch nên tạo giao dịch K; event của retry sau đó đụng unique và bị bỏ, tenant bị tính một lần theo số token do operator nhập thay vì token thật của retry. Không tính hai lần và có bản ghi, nên không thuộc diện blocking; nhưng cũng chưa rõ bản ghi bắt đầu mới cùng key K tồn tại thế nào cạnh bản ghi cũ trong ràng buộc unique. Là quyết định thiết kế.",
+      "evidence": [{ "kind": "doc", "ref": "po-decision.json BR-18, UC-5.alt_flows, AC-47(c)(d)" }],
+      "recommendation": "chuyển cho tl-decision: backfill từ chối khi key đang bị request khác giữ (in_progress), và nêu cách bản ghi bắt đầu thay thế/ghi đè bản ghi crashed_in_flight dưới unique.",
+      "affects": ["BR-18", "UC-5", "AC-47"],
+      "blocking": false,
+      "persona": "P3",
+      "lens": "Bấm hai lần; hoàn tác",
+      "fix": { "kind": "rewrite_ac", "target": "AC-47 (thêm ca e)", "text": "Given retry cùng K đang chạy (chưa ghi event), When operator chạy backfill cho bản ghi cũ, Then lệnh từ chối 'key in progress' với exit code ≠ 0 và ledger không có giao dịch từ lệnh đó." }
+    },
+    {
+      "id": "U-30",
+      "title": "Nơi lưu heartbeat chưa nêu; nếu nằm trong Postgres thì lúc Postgres sập 60 s heartbeat của mọi instance coi như mất",
+      "severity": "Nit",
+      "confidence": { "score": 55, "reason": "BR-19 nêu heartbeat nhưng không nêu nơi lưu; suy luận về kịch bản AC-52 (Postgres dừng 60 s)." },
+      "argument": "Nếu heartbeat lưu ở Postgres, sau khi Postgres chạy lại có thể có cửa sổ ngắn mọi request đang chạy bị coi nhầm crashed_in_flight. Quy tắc 'có event trong outbox luôn là completed' làm kết quả cuối vẫn đúng, nên không ảnh hưởng tiền.",
+      "evidence": [{ "kind": "doc", "ref": "po-decision.json BR-19, AC-52" }],
+      "recommendation": "chuyển cho tl-decision: chọn nơi lưu heartbeat (Redis hoặc bảng riêng có grace sau khi DB phục hồi).",
+      "affects": ["BR-19"],
+      "blocking": false,
+      "hypothesis": true,
+      "persona": "P3",
+      "lens": "Lỗi & phục hồi",
+      "fix": { "kind": "add_scope", "target": "BR-19", "text": "Ghi vào design doc/ADR: heartbeat lưu ngoài Postgres hoặc có grace 60 s sau khi Postgres phục hồi." }
+    }
+  ],
+  "strengths": [
+    "v7 đóng U-27 đúng ý Owner (Q10 phương án a) bằng quy tắc nhất quán xuyên BR-18, UC-5, AC-47(c)(d), AC-52, không để mâu thuẫn giữa client key và request id.",
+    "Backfill giờ idempotent theo khoá gốc và từ chối 'already billed', nên tiền không bị tính hai lần dù retry và backfill đều xảy ra.",
+    "Mọi ngoại lệ tiền (crashed_in_flight, interrupted, ledger_unavailable) đều có bản ghi, cách phân loại, và lệnh xử lý (backfill, reverse).",
+    "AC-46 sáu ca và AC-47 bốn ca bao phủ đúng các tình huống phỏng vấn Payments hay hỏi.",
+    "Bảng mã lỗi BR-17 nhất quán giữa BR, UC, AC; giả định chờ xác nhận ở CỔNG 1 được liệt kê rõ.",
+    "Lưới an toàn chi phí AWS nhiều lớp và đã có AC kiểm được."
+  ],
+  "confidence": {
+    "score": 82,
+    "raw": 82,
+    "weighted_avg": 82,
+    "dimensions": [
+      { "name": "Hiểu người dùng/persona", "score": 16, "reason": "5 persona phủ tenant, operator, người xem repo, người đọc đối soát; vẫn suy từ proposal vì repo trống." },
+      { "name": "Độ phủ hành trình", "score": 17, "reason": "Hành trình thành công, lỗi, crash, retry, backfill, AWS đều có AC; còn ca đa replica và backfill chen giữa retry mức Minor." },
+      { "name": "Bằng chứng", "score": 16, "reason": "Q6-Q10 do Owner trả lời trực tiếp, mọi finding trích trực tiếp BR/UC/AC; còn 4 BR chờ Owner xác nhận ở CỔNG 1." },
+      { "name": "Độ rõ của AC", "score": 17, "reason": "Toàn bộ AC chính TESTABLE kể cả AC-47 và AC-52; chỉ AC-28 AMBIGUOUS mức Nit." },
+      { "name": "Rủi ro trải nghiệm kiểm soát được", "score": 16, "reason": "Rủi ro tính tiền hai lần và key kẹt đã đóng; còn các chi tiết triển khai non-blocking chuyển cho tl-decision." }
+    ],
+    "caps_applied": [],
+    "reason": "Không còn finding blocking và không còn câu hỏi blocking chưa trả lời. U-27 đã được xử lý đầy đủ bởi v7. Ba finding mới (U-28, U-29, U-30) chỉ là chi tiết triển khai non-blocking, không ảnh hưởng tính đúng của tiền (không tính hai lần, không có usage mất dấu mà không có bản ghi) và không làm AC nào không quyết định được pass/fail.",
+    "to_reach_threshold": ""
+  },
+  "questions": [
+    { "id": "Q1", "text": "Kỳ quota của gói subscription dài bao lâu và reset lúc nào?", "ask": "PO / Owner", "affects": ["U-1", "AC-10", "UC-3", "UC-5"], "if_answers": [{ "answer": "1 tháng lịch UTC, reset 00:00 UTC ngày 1", "effect": "Chốt AC ranh giới kỳ." }, { "answer": "Theo ngày kích hoạt từng tenant hoặc 30 ngày cuốn chiếu", "effect": "Thêm activation_date, viết lại AC-44/AC-45." }], "blocking": true, "answered": "Proposal chọn tháng lịch UTC (BR-15, AC-44) theo đề xuất AI; chấp nhận như giả định, Owner xác nhận ở CỔNG 1." },
+    { "id": "Q2", "text": "Chấp nhận nguồn đối chiếu độc lập và ghi outbox trước [DONE]?", "ask": "PO / Owner", "affects": ["U-9", "M-3", "AC-16", "M-1"], "if_answers": [{ "answer": "Có", "effect": "Cập nhật M-3 và thêm AC crash." }, { "answer": "Không", "effect": "Ghi giới hạn vào README." }], "blocking": true, "answered": "Đã chọn 'Có' (BR-19, M-3(b), AC-47), củng cố bởi Q6, Q8." },
+    { "id": "Q3", "text": "Thông điệp/header khi tenant bị 429 và có cho xem mức dùng qua header không?", "ask": "PO / Owner", "affects": ["U-4", "BR-7"], "if_answers": [{ "answer": "Có header x-quota-* và error.code phân biệt", "effect": "Áp dụng fix U-4." }, { "answer": "Không, chỉ 429 chung", "effect": "Ghi giới hạn vào scope.out." }], "blocking": false, "answered": "Đã trả lời bằng BR-17 và AC-45." },
+    { "id": "Q4", "text": "Cơ chế nào bảo vệ khi quên destroy môi trường AWS?", "ask": "Owner", "affects": ["U-13", "UC-11", "AC-35"], "if_answers": [{ "answer": "Tự destroy theo TTL qua GitHub Actions/OIDC", "effect": "Thêm AC và UC nhỏ." }, { "answer": "Chỉ email nhắc", "effect": "Thêm AC nhắc nhở." }], "blocking": false, "answered": "Đã chọn tự destroy theo TTL (BR-21, AC-50) kèm cảnh báo, gia hạn, cảnh báo dự phòng." },
+    { "id": "Q5", "text": "Chính sách tính tiền khi stream đứt do hạ tầng và khi client retry?", "ask": "PO / Owner", "affects": ["U-6", "BR-2", "AC-6"], "if_answers": [{ "answer": "Vẫn tính, gắn cờ để miễn giảm thủ công", "effect": "Giữ BR-2, thêm cờ interrupted." }, { "answer": "Miễn tính tiền khi lỗi hạ tầng", "effect": "Sửa BR-2, AC-3/AC-6." }], "blocking": false, "answered": "Đã chọn 'vẫn tính, gắn cờ interrupted'; miễn giảm qua `ledger reverse` (AC-51)." },
+    { "id": "Q6", "text": "Request đang bay lúc gateway crash: không tính tiền và backfill thủ công, hay ước lượng và tính tự động?", "ask": "PO / Owner", "affects": ["U-17", "BR-2", "BR-19", "AC-47"], "if_answers": [{ "answer": "Không tính tiền, backfill thủ công", "effect": "Áp dụng fix U-17." }, { "answer": "Ước lượng và tính tự động", "effect": "Thêm UC backfill tự động." }], "blocking": false, "answered": "Owner chọn 'không tính tiền, backfill thủ công'; đã áp dụng." },
+    { "id": "Q7", "text": "Client gửi lại Idempotency-Key đã thấy: trả response đã lưu hay 409?", "ask": "PO / Owner", "affects": ["U-18", "BR-18", "AC-46"], "if_answers": [{ "answer": "Trả response đã lưu", "effect": "Thêm kho lưu response." }, { "answer": "Trả 409", "effect": "AC-46 kiểm 409 và ledger không đổi." }], "blocking": false, "answered": "Owner chọn 409, không lưu response; đã áp dụng ở BR-18, BR-17, AC-46." },
+    { "id": "Q8", "text": "Khi Postgres chứa outbox không khả dụng: fail-closed hay fail-open?", "ask": "PO / Owner", "affects": ["U-22", "BR-19", "AC-15"], "if_answers": [{ "answer": "Fail-closed (503 ledger_unavailable)", "effect": "Áp dụng fix U-22; ghi ADR." }, { "answer": "Fail-open có ghi tệp cục bộ", "effect": "Thêm WAL cục bộ." }], "blocking": false, "answered": "Owner chọn fail-closed; đã áp dụng ở BR-19, UC-1, AC-52." },
+    { "id": "Q9", "text": "Request bị từ chối hoặc lỗi trước khi sinh token có 'dùng' Idempotency-Key không?", "ask": "PO / Owner", "affects": ["U-25", "BR-18", "AC-46"], "if_answers": [{ "answer": "Không dùng key: chỉ request đã sinh token mới làm key bị dùng", "effect": "Áp dụng fix U-25." }, { "answer": "Mọi request đã thấy đều dùng key", "effect": "Giữ BR-18 nguyên văn, ghi cảnh báo README." }], "blocking": false, "answered": "Owner chọn phương án A; đã áp dụng đầy đủ ở BR-18, BR-17, UC-1, AC-46 (a)-(f)." },
+    { "id": "Q10", "text": "Khi request đang giữ Idempotency-Key K chết giữa chừng (kill -9 hoặc Postgres sập) và client retry cùng K: (a) coi request cũ là crashed_in_flight ngay khi tra cứu (heartbeat mất > 60 s), giải phóng key để retry được phục vụ, backfill sau đó bị từ chối nếu K đã tính tiền; hay (b) giữ key cho đến khi operator xử lý?", "ask": "PO / Owner", "affects": ["U-27", "BR-18", "BR-19", "UC-5", "AC-47", "AC-52"], "if_answers": [{ "answer": "(a) Giải phóng key theo heartbeat, backfill dùng khoá gốc và từ chối nếu đã tính tiền", "effect": "Áp dụng fix U-27; U-27 xử lý; đủ điều kiện mở CỔNG 1." }, { "answer": "(b) Giữ key đến khi operator backfill", "effect": "Giữ BR-18 cũ, ghi README rằng client phải đổi key khi retry sau crash; U-27 hạ xuống Minor." }], "blocking": false, "answered": "Owner chọn (a). v7 áp dụng ở BR-18 (giải phóng key theo heartbeat hoặc failed_ledger, backfill dùng khoá gốc và từ chối 'already billed'), UC-5, AC-47 (c)(d) và AC-52 (retry được phục vụ ngay khi Postgres chạy lại). U-27 coi là đã xử lý; các chi tiết triển khai còn lại ghi ở U-28..U-30 và chuyển cho tl-decision." }
+  ],
+  "loop_history": [
+    { "round": 2, "trigger": "po-decision v4 (đã áp bản sửa cho 16 finding vòng 1, thêm BR-15..BR-21, AC-36..AC-50, sửa M-1, M-3..M-11); coordinator yêu cầu chạy lại tester-scan.", "change": "Rà lại toàn bộ UC/AC/metric. Đánh dấu 16 finding vòng 1 đã xử lý. Thêm 7 finding mới do bản sửa gây ra (U-17..U-23), 2 blocking: U-17 (request mồ côi, AC-16/47 mâu thuẫn), U-18 (Idempotency-Key cho dùng miễn phí, BR-18 vs BR-5). Q1-Q5 được proposal trả lời theo đề xuất AI, tính là giả định chờ Owner xác nhận ở CỔNG 1; thêm Q6-Q8 không blocking.", "confidence_before": 60, "confidence_after": 72 },
+    { "round": 3, "trigger": "po-decision v5: Owner trả lời trực tiếp Q6, Q7, Q8; proposal viết lại BR-2, BR-5, BR-17, BR-18, BR-19, BR-21, M-1, M-3, AC-16, AC-28, AC-38, AC-43, AC-46, AC-47, AC-50 và thêm AC-51, AC-52, AC-53.", "change": "Đánh dấu U-17..U-23 đã xử lý (U-18 một phần). Thêm 3 finding mới: U-25 (Major blocking: key của request thất bại, đua đồng thời, replay trước ledger), U-24 (Minor: sự kiện lỗi khi Postgres sập giữa stream), U-26 (Minor: định nghĩa crashed_in_flight 5 phút và transaction nguyên tử). Thêm Q9. Trả lời Q6-Q8 theo quyết định của Owner.", "confidence_before": 72, "confidence_after": 76 },
+    { "round": 4, "trigger": "po-decision v6: Owner chọn phương án A cho Q9; proposal viết lại BR-17, BR-18, BR-19, UC-1, UC-4, UC-5, AC-46 (thêm ca d, e, f), AC-47, AC-52, AC-50(c) và thêm AC-54.", "change": "Đánh dấu U-24, U-25, U-26 đã xử lý. Thêm U-27 (Major blocking: key của request chết giữa chừng bị giữ ở started; backfill dùng key = request id khác client key nên retry + backfill có thể tính tiền hai lần; AC-52 không nêu thời điểm phân loại). Gộp các finding đã xử lý thành bản ngắn. Thêm Q10 và trả lời Q9.", "confidence_before": 76, "confidence_after": 78 },
+    { "round": 5, "trigger": "po-decision v7: Owner chọn (a) cho Q10; proposal sửa BR-18 (giải phóng key theo heartbeat/failed_ledger, backfill dùng khoá gốc và từ chối 'already billed'), UC-5, AC-47 (c)(d), AC-52. Phạm vi vòng này đã thống nhất với Owner: chỉ kiểm U-27 và chỉ báo blocking nếu là lỗi đúng tiền hoặc AC không quyết định được pass/fail.", "change": "U-27 đã xử lý hoàn toàn. Ba finding mới đều non-blocking và chuyển cho tl-decision: U-28 (dấu failed_ledger chỉ trong bộ nhớ một replica), U-29 (backfill chen giữa retry đang chạy), U-30 (nơi lưu heartbeat). Trả lời Q10. Không còn finding blocking, không còn câu hỏi blocking chưa trả lời, độ tự tin 82% ≥ 75%, nên phán quyết chuyển từ FIX_AC_FIRST sang READY.", "confidence_before": 78, "confidence_after": 82 }
+  ]
+}

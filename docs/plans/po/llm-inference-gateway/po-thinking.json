@@ -1,0 +1,297 @@
+{
+  "meta": {
+    "step": "po-thinking",
+    "slug": "llm-inference-gateway",
+    "mode": "full",
+    "mode_reason": "Người dùng chốt Full (2026-11-28). Không đủ điều kiện Lite: nhiều module/service, tạo schema DB mới (ledger), hợp đồng API OpenAI-compatible công khai, có phần chạm tiền (sổ cái tính tiền theo token).",
+    "version": 2,
+    "created_at": "2026-11-28",
+    "updated_at": "2026-11-28",
+    "status": "ready_for_po_decision",
+    "inputs": [],
+    "validated": "tool"
+  },
+  "problem": {
+    "statement": "Người dùng muốn có bằng chứng công khai, đo được, cho năng lực hệ phân tán chịu tải, tiền tệ chính xác (ledger, idempotency, đối soát) và đo hiệu năng inference, để sau này ứng tuyển song song Grab (Payments/backend) và NVIDIA (team NIM). Chưa có hạn nộp đơn gần, nên project vừa là portfolio vừa là nơi luyện sâu. Nó làm ngoài giờ, với nhịp mục tiêu khoảng 6 giờ/tuần.",
+    "jtbd": "Khi nộp CV và vào vòng system design ở Grab/NVIDIA, tôi muốn chỉ vào một repo có số đo thật (req/s, p99 thêm vào, failover, drift sổ cái = 0, TTFT/ITL, % token tiết kiệm, % CPU giảm) và một tài liệu thiết kế tôi tự bảo vệ được từng dòng, để được mời phỏng vấn và qua vòng deep-dive.",
+    "who": "Người dùng — kỹ sư backend đang làm tại Vulcan Labs, đã dùng phần lớn Go/Kafka/Redis Lua/Outbox/K8s trong công việc. Người đọc kết quả: recruiter (đọc CV/README ~1 phút), hiring manager và người phỏng vấn system design.",
+    "symptoms": [
+      "CV chưa có dòng nào có số đo cụ thể về hệ phân tán / thanh toán / inference (suy luận từ việc người dùng phải lập project để có 'con số phải có trong README và CV').",
+      "Repo hiện chỉ là khung thư mục trống, chưa có code, chưa có git.",
+      "Phạm vi lớn (6 module + design doc + 2 blog + video) mà không có hạn chót — rủi ro dàn trải hoặc kéo dài vô hạn."
+    ],
+    "root_cause": "Thiếu bằng chứng kiểm chứng được (số đo + thiết kế có lập luận) cho đúng các năng lực hai nhà tuyển dụng đánh giá. Khi không có hạn chót, rủi ro chính không còn là thiếu giờ mà là làm nhiều module cùng lúc, module nào cũng dang dở và không có số đo. Điều này trái nguyên tắc 'không thêm tính năng khi chưa có số liệu cho tính năng cũ' của người dùng.",
+    "measured_by": "Kết quả: số lời mời phỏng vấn từ Grab/NVIDIA khi bắt đầu nộp đơn. Đầu ra: README có đủ 5 con số đo thật (X req/s & p99 thêm < Y ms; failover < Z s không mất request; drift = 0 trên N triệu event; cache giảm N% token; CPU giảm M% sau pprof) kèm phương pháp đo tái lập được; design doc tiếng Anh 5–8 trang; 2 blog đã đăng."
+  },
+  "current_input": {
+    "have": [
+      { "item": "Bản mô tả project đầy đủ: kiến trúc, 6 module, đối tượng gây ấn tượng, lộ trình 12 tuần, các con số cần có, mẫu bullet CV, những việc không nên làm.", "evidence": { "kind": "user", "ref": "Tin nhắn đầu phiên của người dùng (2026-11-28)" } },
+      { "item": "Cỡ chạy Full; phạm vi = toàn bộ 12 tuần; vai AI = dựng khung + review (người dùng tự viết lõi: Lua limiter, ledger, router).", "evidence": { "kind": "user", "ref": "Người dùng xác nhận qua câu hỏi chọn (2026-11-28)" } },
+      { "item": "Trả lời vòng 1: Q1=(c) không đồng ý với ước tính giờ của AI; Q2=ứng tuyển song song Grab và NVIDIA; Q3=máy riêng; Q4=ngân sách GPU 100 USD; Q5=chưa nộp đơn trong thời gian tới; Q6=đã dùng phần lớn Go/Kafka/Redis Lua/Outbox/K8s.", "evidence": { "kind": "user", "ref": "Tin nhắn của người dùng (2026-11-28)" } },
+      { "item": "Khung thư mục theo bounded context: src/contexts/llm_gateway, src/contexts/billing, databases/migrations; 2 README rỗng.", "evidence": { "kind": "command", "ref": "find . -type f → ./databases/Readme.md, ./src/Readme.md (cả hai rỗng)" } },
+      { "item": "Máy riêng có Go 1.26.3, Python 3.12, Docker, k6. Ollama chưa cài (thư mục trong PATH không tồn tại).", "evidence": { "kind": "command", "ref": "go version → go1.26.3 windows/amd64; which python docker; PATH có C:/Program Files/k6; ls .../Programs/Ollama → không tồn tại" } },
+      { "item": "Thành viên NVIDIA Developer Program được tự chạy NIM miễn phí để research/dev/test trên tối đa 16 GPU, ở bất kỳ hạ tầng nào (cloud, workstation). Không dùng cho production.", "evidence": { "kind": "url", "ref": "https://developer.nvidia.com/blog/access-to-nvidia-nim-now-available-free-to-developer-program-members ; https://forums.developer.nvidia.com/t/nvidia-nim-faq/300317 (truy cập 2026-11-28)" } },
+      { "item": "Giá thuê GPU cuối 2026: L4 24GB khoảng 0,43–0,80 USD/giờ; A100 khoảng 1,19–2,19 USD/giờ; H100 PCIe khoảng 1,99–2,89 USD/giờ (RunPod). Với 100 USD được khoảng 125+ giờ L4 hoặc 25–50 giờ H100.", "evidence": { "kind": "url", "ref": "https://www.runpod.io/pricing ; https://neurohive.io/en/guides/cloud-gpu-pricing/ (truy cập 2026-11-28; giá thay đổi, kiểm lại trước khi thuê)" } },
+      { "item": "Thị trường đã có gateway mã nguồn mở làm budget/rate limit/spend tracking (LiteLLM), rate limit theo token (Envoy AI Gateway), gateway Go hiệu năng cao (Bifrost).", "evidence": { "kind": "url", "ref": "https://docs.litellm.ai/docs/proxy/users ; https://aigateway.envoyproxy.io/docs/capabilities/traffic/usage-based-ratelimiting ; https://github.com/maximhq/bifrost-benchmarking (truy cập 2026-11-28)" } },
+      { "item": "NVIDIA dùng GenAI-Perf (và bản kế nhiệm AIPerf) để đo TTFT/ITL cho NIM; ITL = (e2e − TTFT)/(output_tokens − 1); khuyến nghị warm-up và chạy công cụ đo cùng host.", "evidence": { "kind": "url", "ref": "https://docs.nvidia.com/nim/benchmarking/llm/latest/metrics.html ; https://docs.nvidia.com/nim/benchmarking/llm/quickstart (truy cập 2026-11-28)" } },
+      { "item": "Tin tuyển NIM Production/Automation yêu cầu microservice Python hoặc Go, Docker/K8s/Helm, benchmark tự động + CI/CD.", "evidence": { "kind": "url", "ref": "https://jobs.anitab.org/companies/nvidia/jobs/61755408-software-engineer-nim-production-and-automation ; https://www.dice.com/job-detail/9ab36842-b647-4b2a-a46f-ccb81e1c4ff4 (bên thứ ba, truy cập 2026-11-28)" } },
+      { "item": "Thực hành ngành cho ledger: double-entry giữ tính zero-sum; idempotency key do client cấp, unique index trong DB là nguồn sự thật để khử trùng lặp.", "evidence": { "kind": "url", "ref": "https://www.uber.com/blog/ubers-payments-platform ; https://dev.to/gabrielanhaia/design-a-payment-ledger-idempotent-audit-compliant-reconciles-to-the-cent-59p7 (truy cập 2026-11-28)" } }
+    ],
+    "missing": [
+      "Ước tính giờ của chính người dùng cho từng module (Q1 trả lời (c) nhưng chưa có số). Không còn chặn vì không có hạn chót; spike tuần 1 sẽ hiệu chỉnh.",
+      "Cấp bậc nhắm tới ở mỗi công ty — chỉ ảnh hưởng cách viết bullet CV, không ảnh hưởng thứ được xây (Q7).",
+      "Nguồn công khai về cách Grab thiết kế ledger/payments — chưa tìm ra; nhận định 'ấn tượng với Grab Payments' dựa trên chủ đề phỏng vấn người dùng nêu.",
+      "Repo chưa phải git — các cổng duyệt của chuỗi cần git (commit file duyệt, hash-object); cần git init trước CỔNG 1."
+    ],
+    "conflicts": [
+      {
+        "description": "[ĐÃ GIẢI QUYẾT ở vòng 1] Ngân sách ~72 giờ (12 tuần × 6 giờ) so với ước tính ~86–105 giờ cho toàn bộ phạm vi. Người dùng không đồng ý với ước tính (Q1=c), có kinh nghiệm với phần lớn stack (Q6) và không có hạn nộp đơn gần (Q5) → 12 tuần là nhịp mục tiêu, không phải hạn chót cứng.",
+        "sources": [
+          { "kind": "user", "ref": "Lộ trình 12 tuần ~6 tiếng/tuần; trả lời Q1, Q5, Q6 (2026-11-28)" },
+          { "kind": "inference", "ref": "Ước tính ban đầu của AI: M1 15–20h, M2 8–10h, M3 15–20h, M4 6–8h, M5 10–12h, M6 15–20h, tài liệu/blog/video 15h" }
+        ]
+      },
+      {
+        "description": "[ĐÃ GIẢI QUYẾT ở vòng 1] 'Chi phí thấp' vs đo NIM thật. NIM self-host cho dev/test miễn phí với Developer Program (≤16 GPU). Ngân sách 100 USD đủ vài buổi trên L4/A100/H100 thuê theo giờ, nên vLLM và NIM được đo trên cùng một GPU và công cụ đo chạy cùng host.",
+        "sources": [
+          { "kind": "user", "ref": "Q4: ngân sách 100 USD" },
+          { "kind": "url", "ref": "https://developer.nvidia.com/blog/access-to-nvidia-nim-now-available-free-to-developer-program-members ; https://www.runpod.io/pricing (truy cập 2026-11-28)" }
+        ]
+      }
+    ]
+  },
+  "market": [
+    { "name": "LiteLLM Proxy", "type": "open-source (Python) + Enterprise", "summary": "Gateway OpenAI-compatible cho 100+ provider; virtual key; budget và rpm/tpm theo key/user/team; spend tracking theo key/team/tag; cần DB cho budget, Redis để đếm spend đa instance.", "price": "OSS miễn phí; một số tính năng (tag budget, giới hạn theo model/key…) nằm ở Enterprise", "limits": "Spend tracking là cộng dồn chi phí, không phải sổ kép có đối soát; Python nên overhead cao hơn gateway Go (theo benchmark của vendor đối thủ)", "evidence": { "kind": "url", "ref": "https://docs.litellm.ai/docs/proxy/users ; https://docs.litellm.ai/docs/enterprise (truy cập 2026-11-28)" } },
+    { "name": "Envoy AI Gateway", "type": "open-source (CNCF/Envoy, K8s-native)", "summary": "Rate limit theo token đọc từ usage trong response (input/cached/output/total), khoá theo user + model; QuotaPolicy cho tổng token theo model; dựa trên Global Rate Limit của Envoy Gateway.", "price": "Miễn phí", "limits": "Cần K8s + Envoy Gateway; token chỉ biết sau khi stream xong nên không cắt được giữa stream (ghi nhận ở agentgateway)", "evidence": { "kind": "url", "ref": "https://aigateway.envoyproxy.io/docs/capabilities/traffic/usage-based-ratelimiting ; https://aigateway.envoyproxy.io/docs/capabilities/traffic/quota-policy (truy cập 2026-11-28)" } },
+    { "name": "Bifrost (Maxim AI)", "type": "open-source (Go)", "summary": "Gateway LLM viết bằng Go nhắm hiệu năng; vendor công bố ~11µs overhead ở 5000 RPS trên t3.xlarge; có repo công cụ benchmark so với LiteLLM/Portkey.", "price": "OSS + bản Enterprise", "limits": "Số liệu hiệu năng do chính vendor công bố, chưa có kiểm chứng độc lập", "evidence": { "kind": "url", "ref": "https://www.getmaxim.ai/bifrost/resources/benchmarks ; https://github.com/maximhq/bifrost-benchmarking (truy cập 2026-11-28)" } },
+    { "name": "Portkey AI Gateway", "type": "SaaS + gateway (trạng thái mã nguồn mở chưa kiểm chứng trong phiên)", "summary": "Gateway nhiều tính năng, thường được nêu cùng Bifrost/LiteLLM trong các so sánh.", "price": "Chưa có dữ liệu (bài viết của vendor đối thủ mô tả 'đắt khi scale')", "limits": "Không tìm thấy benchmark độc lập", "evidence": { "kind": "url", "ref": "https://dev.to/debmckinney/we-evaluated-13-llm-gateways-for-production-heres-what-we-found-2dkm (vendor Bifrost viết, truy cập 2026-11-28)" } },
+    { "name": "NVIDIA GenAI-Perf / AIPerf", "type": "công cụ benchmark open-source của NVIDIA", "summary": "Công cụ mặc định NVIDIA dùng đo NIM/Triton/TensorRT-LLM: TTFT, ITL, throughput; hỗ trợ endpoint OpenAI chat + streaming.", "price": "Miễn phí", "limits": "Định nghĩa ITL khác LLMPerf (có/không gồm TTFT) — phải nói rõ khi so sánh", "evidence": { "kind": "url", "ref": "https://docs.nvidia.com/nim/benchmarking/llm/latest/metrics.html (truy cập 2026-11-28)" } },
+    { "name": "NIM self-host qua NVIDIA Developer Program", "type": "license miễn phí cho dev/test", "summary": "Tự chạy container NIM trên tối đa 16 GPU ở mọi hạ tầng cho research/dev/test; production cần NVIDIA AI Enterprise (~4500 USD/GPU/năm hoặc ~1 USD/GPU/giờ trên cloud).", "price": "Miễn phí cho dev/test", "limits": "Không dùng phục vụ người dùng thật; điều khoản cần kiểm lại trên trang NIM FAQ trước khi chạy", "evidence": { "kind": "url", "ref": "https://developer.nvidia.com/blog/access-to-nvidia-nim-now-available-free-to-developer-program-members ; https://forums.developer.nvidia.com/t/nvidia-nim-faq/300317 (truy cập 2026-11-28)" } }
+  ],
+  "criteria_weights": {
+    "gia_tri_phong_van": 0.30,
+    "chi_phi_tco": 0.25,
+    "fit_du_an": 0.20,
+    "rui_ro": 0.15,
+    "mo_rong": 0.10
+  },
+  "options": [
+    {
+      "id": "O0",
+      "name": "Không làm project — dồn thời gian vào LeetCode",
+      "description": "Giữ CV hiện tại, dùng thời gian rảnh cho LeetCode/system design lý thuyết.",
+      "scores": {
+        "gia_tri_phong_van": { "score": 1, "reason": "Không tạo bằng chứng mới cho Payments/NIM." },
+        "chi_phi_tco": { "score": 5, "reason": "Không tốn thêm giờ code hay tiền GPU." },
+        "fit_du_an": { "score": 1, "reason": "Trái mục tiêu người dùng đã nêu." },
+        "rui_ro": { "score": 3, "reason": "Rủi ro thực thi thấp, rủi ro không được mời cao." },
+        "mo_rong": { "score": 1, "reason": "Không có gì để mở rộng." }
+      },
+      "tco": "0 giờ project, 0 USD. Chi phí cơ hội: mất nguồn bằng chứng chính cho CV.",
+      "risks": ["CV không vượt vòng lọc của team NIM vốn yêu cầu benchmark tự động + K8s"],
+      "confidence": { "score": 80, "reason": "Rõ ràng kém theo mục tiêu người dùng tự nêu." }
+    },
+    {
+      "id": "O1",
+      "name": "Tái dùng gateway có sẵn (LiteLLM/Envoy AI Gateway) + benchmark + đóng góp upstream",
+      "description": "Dựng LiteLLM hoặc Envoy AI Gateway trước Ollama/vLLM, viết harness benchmark Python, viết blog so sánh, gửi PR vào repo NVIDIA và vào gateway đó.",
+      "scores": {
+        "gia_tri_phong_van": { "score": 3, "reason": "Có giá trị với NVIDIA, nhưng thiếu câu chuyện 'tự thiết kế ledger/limiter' cho Grab — mà người dùng nhắm song song cả hai (Q2)." },
+        "chi_phi_tco": { "score": 4, "reason": "Ít giờ hơn do không viết gateway (ước tính ~35–45 giờ, suy luận)." },
+        "fit_du_an": { "score": 2, "reason": "Bỏ module 3 (ledger); LiteLLM viết bằng Python, không dùng kinh nghiệm Go của người dùng." },
+        "rui_ro": { "score": 4, "reason": "Ít rủi ro dang dở; PR upstream phụ thuộc maintainer." },
+        "mo_rong": { "score": 2, "reason": "Phụ thuộc thiết kế của người khác." }
+      },
+      "tco": "~35–45 giờ (suy luận) + vài buổi GPU thuê trong ngân sách 100 USD.",
+      "risks": ["Người phỏng vấn Grab hỏi 'bạn tự thiết kế gì?' → câu trả lời yếu"],
+      "confidence": { "score": 70, "reason": "Kém hơn rõ khi mục tiêu là cả Grab lẫn NVIDIA; ước tính giờ là suy luận nhưng không ảnh hưởng thứ hạng." }
+    },
+    {
+      "id": "O2",
+      "name": "Làm đủ 6 module theo lộ trình của người dùng, mỗi module có cổng số đo",
+      "description": "Giữ nguyên thứ tự lộ trình của người dùng: M1 gateway & routing → M2 rate limit & quota → M3 ledger + Outbox/Kafka + đối soát → M5 benchmark Python + CI hằng đêm + pprof → M4 semantic cache → M6 K8s/Helm/ArgoCD/KEDA/chaos. Thêm một quy tắc: module sau chỉ bắt đầu khi module trước đã có con số đo thật và phương pháp đo trong README. 12 tuần là nhịp mục tiêu, có điểm kiểm ở cuối tuần 4 (MVP + README + blog 1) và tuần 9 (benchmark). Benchmark so overhead của gateway tự viết với LiteLLM/Bifrost theo cùng phương pháp, và so vLLM với NIM self-host trên cùng GPU thuê. AI dựng khung, interface, test, docker compose; người dùng tự viết lõi.",
+      "scores": {
+        "gia_tri_phong_van": { "score": 5, "reason": "Phủ đủ cả Grab (limiter, ledger) lẫn NVIDIA (benchmark NIM, K8s/KEDA, chaos) — khớp việc ứng tuyển song song." },
+        "chi_phi_tco": { "score": 3, "reason": "Nhiều giờ nhất trong các phương án, nhưng không có hạn chót và cổng số đo cho phép dừng ở bất kỳ module nào mà vẫn có thứ đưa vào CV; GPU nằm trong 100 USD." },
+        "fit_du_an": { "score": 5, "reason": "Đúng lộ trình, đúng stack, đúng nguyên tắc 'có số trước khi thêm tính năng', dùng kinh nghiệm sẵn có (Q6), máy riêng (Q3)." },
+        "rui_ro": { "score": 4, "reason": "Cổng số đo chặn việc dàn trải; rủi ro còn lại là kéo dài khi không có hạn chót." },
+        "mo_rong": { "score": 4, "reason": "Kiến trúc tách context, cache là middleware, K8s là lớp triển khai — thêm không phải sửa lõi." }
+      },
+      "tco": "Giờ: ~72 giờ theo nhịp mục tiêu, có thể dài hơn (ước tính ban đầu của AI là 86–105 giờ, người dùng cho là quá cao); spike tuần 1 sẽ hiệu chỉnh. Tiền: GPU thuê 2–4 buổi ≤ 100 USD; hạ tầng local miễn phí (docker compose); NIM dev/test miễn phí qua Developer Program.",
+      "risks": ["Kéo dài khi không có hạn chót", "So sánh với LiteLLM/Bifrost hoặc NIM phải công bằng (cùng máy, cùng payload, nêu phương pháp), nếu không sẽ phản tác dụng khi bị hỏi", "Chênh lệch giá GPU theo thời điểm — kiểm giá trước mỗi buổi thuê"],
+      "confidence": { "score": 79, "reason": "Then chốt dựa trên câu trả lời của người dùng (Q1, Q2, Q5, Q6) và nguồn có URL cho license NIM và giá GPU; ước tính giờ chưa có số nhưng không còn quyết định thứ hạng." }
+    },
+    {
+      "id": "O3",
+      "name": "Chỉ làm lõi (M1, M2, M3, M5), cache và K8s đầy đủ để ngoài phạm vi",
+      "description": "Phương án khuyến nghị ở vòng 1 khi tưởng có giới hạn ~72 giờ. Dừng sau 4 module lõi; chaos test chạy trên docker compose/kind thay cho Helm/ArgoCD/KEDA.",
+      "scores": {
+        "gia_tri_phong_van": { "score": 4, "reason": "Đủ 3 câu chuyện mạnh nhất, nhưng mất 2 con số trong README (cache giảm N% token, vận hành K8s/KEDA) — yếu đi với NVIDIA khi ứng tuyển song song." },
+        "chi_phi_tco": { "score": 4, "reason": "Ít giờ hơn O2." },
+        "fit_du_an": { "score": 3, "reason": "Cắt bớt kế hoạch người dùng trong khi không còn ràng buộc thời gian để biện minh." },
+        "rui_ro": { "score": 4, "reason": "Mỗi mốc tự đứng được." },
+        "mo_rong": { "score": 4, "reason": "Thêm M4/M6 sau vẫn được." }
+      },
+      "tco": "Lõi ~55–65 giờ (suy luận) + tài liệu; GPU trong 100 USD.",
+      "risks": ["Thiếu phần vận hành K8s mà tin tuyển NIM yêu cầu"],
+      "confidence": { "score": 75, "reason": "Vẫn hợp lệ nhưng thực chất là tập con của O2 — O2 đi qua đúng các mốc của O3 trước rồi mới mở rộng." }
+    }
+  ],
+  "recommendation": {
+    "option_id": "O2",
+    "level": "recommended",
+    "why": "Không có hạn nộp đơn (Q5), người dùng có kinh nghiệm phần lớn stack (Q6) và ứng tuyển song song cả hai công ty (Q2). Vì vậy giới hạn 72 giờ — lý do chọn O3 ở vòng 1 — không còn. O2 giữ nguyên lộ trình của người dùng, phủ đủ 5 con số cần có trong README, và đi qua đúng các mốc lõi của O3 trước. Cổng số đo cho mỗi module thực thi nguyên tắc 'không thêm tính năng khi chưa có số liệu' của chính người dùng, nên dừng ở module nào cũng có thứ đưa vào CV. NIM self-host cho dev/test miễn phí, và ngân sách GPU 100 USD đủ để so vLLM với NIM công bằng trên cùng GPU.",
+    "why_not_others": "O0 không tạo bằng chứng. O1 mất câu chuyện ledger/limiter tự thiết kế, trong khi người dùng nhắm cả Grab, và không dùng kinh nghiệm Go. O3 rẻ hơn nhưng cắt 2 con số (cache, K8s/KEDA) mà không còn ràng buộc thời gian để biện minh. O3 cũng là tập con của O2, vì O2 đi qua đúng các mốc của O3 trước.",
+    "key_assumptions": [
+      "A1: Không có hạn chót cứng. 12 tuần là nhịp mục tiêu; chậm vài tuần không làm hỏng mục tiêu (Q5).",
+      "A2: Người dùng tự viết được phần lõi với AI dựng khung và review, nhờ đã dùng phần lớn stack (Q6).",
+      "A3: Điều khoản Developer Program cho phép chạy NIM trên GPU thuê để benchmark (dev/test), và 100 USD đủ 2–4 buổi GPU.",
+      "A4: Với cả hai nhà tuyển dụng, số đo có phương pháp tái lập được quan trọng hơn độ hoàn thiện tính năng."
+    ],
+    "stop_or_rollback": "Cổng số đo: module N+1 chỉ bắt đầu khi README đã có con số và cách đo của module N. Điểm kiểm cuối tuần 4: nếu M1+M2 chưa có req/s, p99 và failover thì dừng thêm module, đo lại và xem lại ước tính giờ. Nếu sau khoảng 18 tuần vẫn chưa xong M5, thì thu phạm vi về O3 (bỏ cache, K8s chỉ làm chaos test trên kind) để chốt bản portfolio.",
+    "cheapest_validation": "Spike 6 giờ (tuần 1): proxy streaming SSE tối giản bằng Go trước Ollama với model 0,5B, đo req/s và p99 overhead bằng k6 (đã có trên máy). Giờ thực tế so với ước tính cho M1 sẽ hiệu chỉnh nhịp cả lộ trình và kiểm A2."
+  },
+  "three_factors": {
+    "scalable": {
+      "met": true,
+      "argument": "Kiến trúc tách context (gateway / billing), giao tiếp qua event (Outbox → Kafka); cache là middleware, K8s/KEDA là lớp triển khai — mỗi module thêm vào không sửa lõi. Về sự nghiệp, mỗi module đạt cổng số đo thêm một dòng CV độc lập.",
+      "evidence": [
+        { "kind": "repo", "ref": "src/contexts/llm_gateway, src/contexts/billing (khung thư mục hiện có)" },
+        { "kind": "user", "ref": "Sơ đồ kiến trúc người dùng đưa: usage event → Outbox → Kafka → Ledger" }
+      ]
+    },
+    "lowest_cost": {
+      "met": true,
+      "argument": "Đã so TCO 4 phương án, gồm 'không làm gì' (O0) và 'tái dùng cái có sẵn' (O1). O0 và O1 không đạt mục tiêu ứng tuyển song song. Trong các phương án đạt mục tiêu, O2 có cổng số đo là đường rẻ nhất tới đủ 5 con số. Nó tiêu đúng chi phí của O3 cho phần lõi, rồi mỗi module mở rộng chỉ tốn thêm khi lõi đã có số, nên không có giờ nào bỏ vào module dang dở. Tiền: hạ tầng local miễn phí, NIM dev/test miễn phí, GPU ≤ 100 USD theo giá có nguồn.",
+      "evidence": [
+        { "kind": "url", "ref": "https://www.runpod.io/pricing ; https://developer.nvidia.com/blog/access-to-nvidia-nim-now-available-free-to-developer-program-members (truy cập 2026-11-28)" },
+        { "kind": "user", "ref": "Q4: ngân sách 100 USD; mục 'Chi phí thấp' — Kafka/Postgres/Redis bằng docker compose" }
+      ]
+    },
+    "project_fit": {
+      "met": true,
+      "argument": "Đúng lộ trình và thứ tự người dùng đặt, đúng stack (Go gateway, Python benchmark), đúng khung thư mục hiện có, đúng vai AI (dựng khung + review). Máy riêng (Q3), có kinh nghiệm phần lớn stack (Q6).",
+      "evidence": [
+        { "kind": "command", "ref": "go version → go1.26.3; which docker python; PATH có C:/Program Files/k6" },
+        { "kind": "user", "ref": "Vai 'Dựng khung + review'; Q3 máy riêng; Q6 đã dùng phần lớn (2026-11-28)" }
+      ]
+    }
+  },
+  "five_w": {
+    "what": "LLM Inference Gateway OpenAI-compatible bằng Go (streaming, routing, rate limit/quota, circuit breaker/failover), sổ cái token double-entry có Outbox/Kafka và đối soát, semantic cache trên pgvector, harness benchmark Python chạy CI hằng đêm, triển khai K8s/Helm/ArgoCD/KEDA kèm chaos test — mỗi module qua cổng số đo trong README.",
+    "why": "Tạo bằng chứng kiểm chứng được cho CV và kịch bản system design để được Grab (Payments) và NVIDIA (NIM) mời phỏng vấn khi bắt đầu ứng tuyển song song.",
+    "who": "Người làm: người dùng (tự viết lõi) + AI (dựng khung, test, review). Người đọc: recruiter, hiring manager, người phỏng vấn system design ở Grab/NVIDIA.",
+    "when": "Nhịp mục tiêu 12 tuần × ~6 giờ/tuần, ngoài giờ làm; không có hạn nộp đơn gần (Q5). Điểm kiểm: cuối tuần 4 (MVP + README + blog 1), tuần 9 (benchmark + pprof), ~tuần 18 (mốc thu phạm vi nếu chậm).",
+    "where": "Repo cá nhân trên máy riêng (Q3), thư mục hiện tại (cần git init); chạy local bằng docker compose; GPU thuê theo giờ (RunPod hoặc tương đương, ≤ 100 USD) cho vLLM và NIM self-host; CI công khai (vd GitHub Actions) cho benchmark hằng đêm."
+  },
+  "confidence": {
+    "score": 79,
+    "raw": 79,
+    "dimensions": [
+      { "name": "Hiểu vấn đề", "score": 16, "reason": "Mục tiêu, đối tượng, số đo, thứ tự ưu tiên (song song) và hạn chót (không có) đều do người dùng xác nhận; chỉ còn cấp bậc nhắm tới (Q7, không chặn)." },
+      { "name": "Chất lượng dữ liệu/nguồn", "score": 14, "reason": "License NIM và giá GPU có URL; dữ liệu gateway từ tài liệu vendor; không có nguồn Grab; ước tính giờ vẫn là suy luận nhưng không còn quyết định thứ hạng." },
+      { "name": "Độ phủ phương án", "score": 17, "reason": "4 phương án gồm 'không làm' và 'tái dùng'; đã xếp hạng lại sau khi giả định thời gian bị phủ định." },
+      { "name": "Fit dự án", "score": 17, "reason": "Kiểm stack bằng lệnh thật; người dùng xác nhận máy riêng, kinh nghiệm, vai AI, lộ trình." },
+      { "name": "Rủi ro đã kiểm soát", "score": 15, "reason": "Đã đóng rủi ro IP, license NIM, ngân sách GPU; rủi ro còn lại là kéo dài khi không có hạn chót, có cổng số đo và mốc thu phạm vi ở ~tuần 18." }
+    ],
+    "caps_applied": [],
+    "reason": "Khuyến nghị dựa trên câu trả lời trực tiếp của người dùng và nguồn có URL; không còn câu hỏi blocking; khẳng định then chốt ở vòng 1 (thiếu giờ) đã bị phủ định và được thay bằng cổng số đo.",
+    "to_reach_threshold": ""
+  },
+  "questions": [
+    {
+      "id": "Q1",
+      "text": "Kế hoạch có khoảng 72 giờ, trong khi AI ước tính đủ 6 module cần khoảng 86–105 giờ. Bạn chọn: (a) làm lõi trước; (b) tăng giờ hoặc kéo dài lộ trình; hay (c) ước tính của AI sai so với kinh nghiệm của bạn?",
+      "ask": "người soạn prompt",
+      "affects": ["Fit dự án", "Rủi ro đã kiểm soát", "recommendation", "O2", "O3"],
+      "if_answers": [
+        { "answer": "(a) chấp nhận lõi trước", "effect": "Giữ O3." },
+        { "answer": "(b) tăng giờ / kéo dài", "effect": "O2 khả thi → xếp hạng lại." },
+        { "answer": "(c) người dùng không đồng ý với ước tính", "effect": "Bỏ trần 50%, xếp hạng lại O2/O3." }
+      ],
+      "blocking": true,
+      "answered": "(c) — người dùng không đồng ý với ước tính, không đưa số cụ thể. Kết hợp Q5 (không có hạn nộp) và Q6 (đã dùng phần lớn stack) → giới hạn giờ không còn là ràng buộc cứng; khuyến nghị đổi sang O2 có cổng số đo; spike tuần 1 sẽ hiệu chỉnh ước tính."
+    },
+    {
+      "id": "Q2",
+      "text": "Bạn ưu tiên nộp đơn công ty nào trước, ở cấp bậc nào?",
+      "ask": "người soạn prompt",
+      "affects": ["Hiểu vấn đề", "Fit dự án", "thứ tự mốc"],
+      "if_answers": [
+        { "answer": "Grab trước", "effect": "Gateway → rate limit → ledger → benchmark." },
+        { "answer": "NVIDIA trước", "effect": "Đảo benchmark lên trước ledger." },
+        { "answer": "Song song / chưa biết", "effect": "Giữ thứ tự mặc định (lộ trình của người dùng)." }
+      ],
+      "blocking": true,
+      "answered": "Song song — giữ đúng thứ tự lộ trình của người dùng (M1 → M2 → M3 → M5 → M4 → M6); vì nhắm cả hai nên giữ đủ phần K8s/KEDA cho NVIDIA."
+    },
+    {
+      "id": "Q3",
+      "text": "Laptop đang chạy phiên này có phải máy riêng của bạn, không phải máy do Vulcan Labs cấp hay quản lý không?",
+      "ask": "người soạn prompt",
+      "affects": ["Rủi ro đã kiểm soát", "five_w.where"],
+      "if_answers": [
+        { "answer": "Máy riêng", "effect": "Đóng rủi ro IP." },
+        { "answer": "Máy công ty", "effect": "Chuyển repo trước dev-executor." }
+      ],
+      "blocking": false,
+      "answered": "Máy riêng — đóng rủi ro IP."
+    },
+    {
+      "id": "Q4",
+      "text": "Bạn sẵn sàng chi tối đa bao nhiêu USD để thuê GPU cho benchmark vLLM/NIM?",
+      "ask": "người soạn prompt",
+      "affects": ["Rủi ro đã kiểm soát", "M5 benchmark", "lowest_cost"],
+      "if_answers": [
+        { "answer": "Có ngân sách", "effect": "Giữ so sánh vLLM vs NIM self-host cùng GPU." },
+        { "answer": "Không có ngân sách GPU", "effect": "Benchmark chỉ local." }
+      ],
+      "blocking": false,
+      "answered": "100 USD — đủ 2–4 buổi trên L4/A100/H100 thuê theo giờ (giá có nguồn); NIM dev/test miễn phí qua Developer Program. Chưa rõ đã có tài khoản NGC — cần tạo trước buổi benchmark NIM."
+    },
+    {
+      "id": "Q5",
+      "text": "Bạn muốn bắt đầu nộp đơn vào khoảng thời điểm nào?",
+      "ask": "người soạn prompt",
+      "affects": ["five_w.when", "điểm dừng"],
+      "if_answers": [
+        { "answer": "Khớp 12 tuần", "effect": "Giữ lộ trình." },
+        { "answer": "Sớm hơn", "effect": "Rút lõi." }
+      ],
+      "blocking": false,
+      "answered": "Chưa tính nộp trong thời gian tới — 12 tuần là nhịp mục tiêu, không phải hạn chót."
+    },
+    {
+      "id": "Q6",
+      "text": "Bạn đã dùng thật những thứ nào trong số Go, Kafka, Redis Lua, Postgres transaction/Outbox, Kubernetes?",
+      "ask": "người soạn prompt",
+      "affects": ["Fit dự án", "A2", "ước tính giờ"],
+      "if_answers": [
+        { "answer": "Đã dùng phần lớn", "effect": "Giữ/giảm ước tính; A2 đạt." },
+        { "answer": "Mới với Go/Kafka", "effect": "Tăng ước tính." }
+      ],
+      "blocking": false,
+      "answered": "Đã dùng phần lớn — A2 đạt."
+    },
+    {
+      "id": "Q7",
+      "text": "Bạn nhắm cấp bậc nào ở mỗi công ty (ví dụ: Grab Senior Backend, NVIDIA Software Engineer)? Câu trả lời chỉ ảnh hưởng cách viết bullet CV và độ sâu design doc, không ảnh hưởng thứ được xây.",
+      "ask": "người soạn prompt",
+      "affects": ["Hiểu vấn đề", "design doc", "bullet CV"],
+      "if_answers": [
+        { "answer": "Senior", "effect": "Design doc nhấn trade-off, vận hành, SLO; bullet CV nhấn quyết định thiết kế." },
+        { "answer": "Mid / entry", "effect": "Nhấn độ đúng và số đo; design doc có thể ngắn hơn (5 trang)." }
+      ],
+      "blocking": false
+    }
+  ],
+  "loop_history": [
+    {
+      "round": 1,
+      "trigger": "Người dùng trả lời Q1–Q6: Q1=(c) không đồng ý ước tính giờ, Q5=không có hạn nộp, Q6=đã dùng phần lớn stack — phủ định giả định then chốt A1 (giới hạn ~72 giờ); Q2=song song; Q3=máy riêng; Q4=100 USD.",
+      "change": "Làm lại bước research (license NIM self-host, giá GPU) và bước so sánh. Đổi khuyến nghị từ O3 (chỉ lõi, conditional) sang O2 (đủ 6 module theo lộ trình người dùng, có cổng số đo, recommended). Bỏ trần 50% và 60%. Đánh dấu 2 mâu thuẫn đã giải quyết. Thêm Q7 (cấp bậc, không chặn).",
+      "confidence_before": 50,
+      "confidence_after": 79
+    }
+  ]
+}
