@@ -1,0 +1,27 @@
+{
+  "gate": "proposal",
+  "slug": "llm-inference-gateway",
+  "mode": "full",
+  "decision": "approved",
+  "approver": "Tuấn",
+  "approved_at": "2026-11-28",
+  "items": [
+    { "ref": "proposal+scope", "decision": "approved", "chosen_option": "O2", "note": "6 module theo thứ tự M1→M2→M3→M5→M4→M6, cổng số đo BR-1, mốc thu phạm vi ~tuần 18; phạm vi trong/ngoài như po-decision v7" },
+    { "ref": "metrics M-1..M-11", "decision": "approved", "note": "Giữ nguyên target; không đạt thì README ghi số thật (BR-8)" },
+    { "ref": "BR-11", "decision": "approved", "note": "Giá vượt hạn mức = giá thường, cấu hình được" },
+    { "ref": "BR-12", "decision": "approved", "note": "Cache hit = ceil(0,10 × (prompt mới + completion đã lưu)), tỉ lệ cấu hình được" },
+    { "ref": "BR-15", "decision": "approved", "note": "Kỳ quota tháng lịch UTC, reset 00:00 UTC ngày 1" },
+    { "ref": "BR-17", "decision": "approved", "note": "Bảng mã lỗi + header x-request-id, x-quota-*" },
+    { "ref": "BR-21", "decision": "approved", "note": "TTL AWS 6 giờ, cảnh báo 30 phút trước, gia hạn tối đa 12 giờ" }
+  ],
+  "conditions": [
+    "Các finding non-blocking U-28, U-29, U-30 của tester-scan chuyển cho tl-decision xử lý",
+    "Ngân sách: GPU ≤ 100 USD, AWS ≤ 50 USD tổng"
+  ],
+  "approved_files": [
+    { "path": "docs/plans/po/llm-inference-gateway/po-thinking.json", "sha": "d1e670f944cbe1eea51ea3b9de9226b3ad4d14f3" },
+    { "path": "docs/plans/po/llm-inference-gateway/po-decision.json", "sha": "9d136d254dd4f6197b3e19f9815bd91c0212b76f" },
+    { "path": "docs/plans/po/llm-inference-gateway/tester-scan.json", "sha": "f5378b2418dabeb6bd0adbea79794b8533a0d32a" }
+  ],
+  "scan_summary": { "verdict": "READY", "blocking_open": 0 }
+}
