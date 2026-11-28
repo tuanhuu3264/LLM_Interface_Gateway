@@ -1,0 +1,27 @@
+# Gateway config for the compose "ollama" profile: one real model (Qwen2.5 0.5B)
+# served by Ollama through its OpenAI-compatible API.
+server:
+  listen_addr: 0.0.0.0:8080
+  ops_addr: 0.0.0.0:9090
+
+backends:
+  - name: ollama
+    base_url: http://ollama:11434
+
+models:
+  - name: qwen2.5-0.5b
+    backends: [ollama]
+    upstream_name: qwen2.5:0.5b   # the name Ollama knows the model by
+
+tenants:
+  - id: demo
+    key_sha256: 581d86c3c49e76bb1a5ff68efc6d0725b4ee06b5bf3b246560a4411f37c62dcc   # key: sk-demo-123
+
+usage:
+  fallback: "off"   # set "tokenizer" with tokenizer_path to count tokens when Ollama sends no usage
+
+otel:
+  enabled: false
+
+metrics:
+  enabled: true

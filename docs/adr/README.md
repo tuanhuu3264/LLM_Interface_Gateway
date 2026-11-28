@@ -1,0 +1,13 @@
+# Architecture Decision Records
+
+ADRs are written by the owner (Tuấn). AI may draft the skeleton, but the
+decision text and the status are the owner's. Use [0000-template.md](0000-template.md).
+
+Every OWNER-CORE task ends with an ADR (plan question Q1).
+
+| ADR  | Title                         | Status          | Related task |
+| ---- | ----------------------------- | --------------- | ------------ |
+| TODO(owner) | D2: net/http stdlib with a hand-written SSE relay (fallback: net/http + httputil.ReverseProxy) | not written | T-05 |
+| TODO(owner) | Router: backend selection, retry before first byte, fast 503 | not written | T-07 |
+| TODO(owner) | Circuit breaker per backend    | not written     | T-08 |
+| TODO(owner) | D14: CI gate with pinned actions and Trivy exceptions with expiry | not written | T-13 |

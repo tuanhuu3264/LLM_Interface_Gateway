@@ -1,0 +1,37 @@
+# Local gateway config: one mock backend. API key for the demo tenant is "sk-demo-123".
+# Tenant keys are stored only as sha256 hex.
+server:
+  listen_addr: 127.0.0.1:8080
+  ops_addr: 127.0.0.1:9090   # /metrics, /healthz, /readyz live here, never on the API port
+
+backends:
+  - name: mock-a
+    base_url: http://127.0.0.1:9001
+
+models:
+  - name: qwen2.5-0.5b
+    backends: [mock-a]
+
+tenants:
+  - id: demo
+    key_sha256: 581d86c3c49e76bb1a5ff68efc6d0725b4ee06b5bf3b246560a4411f37c62dcc
+
+admission:
+  max_inflight: 4096
+
+usage:
+  fallback: "off"   # set to "tokenizer" and give tokenizer_path to count tokens locally
+
+otel:
+  enabled: false
+  endpoint: localhost:4317
+  insecure: true
+  sampler_ratio: 0.1
+
+metrics:
+  enabled: true
+
+features:
+  limiter_impl: noop
+  store_impl: noop
+  router_impl: single

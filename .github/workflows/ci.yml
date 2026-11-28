@@ -1,0 +1,97 @@
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+# Least privilege by default; a job that needs more asks for it itself.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.12.2
+
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go build ./...
+      - run: go vet ./...
+      # The unit tests include the tokenizer golden test, which downloads the
+      # pinned tokenizer.json and checks its sha256.
+      - run: go test -race ./...
+
+  integration:
+    runs-on: ubuntu-24.04
+    needs: test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go test -race -tags integration ./tests/...
+
+  sdk:
+    runs-on: ubuntu-24.04
+    needs: test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install -r tests/sdk/requirements.txt
+      - name: Start the mock backend and the gateway
+        run: |
+          go build -o "$RUNNER_TEMP/mockbackend" ./cmd/mockbackend
+          go build -o "$RUNNER_TEMP/gateway" ./cmd/gateway
+          "$RUNNER_TEMP/mockbackend" -listen 127.0.0.1:9001 -admin-listen 127.0.0.1:9101 &
+          "$RUNNER_TEMP/gateway" -config config/examples/gateway.yaml &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:9090/readyz && break; sleep 1; done
+      - run: pytest tests/sdk -q
+        env:
+          GATEWAY_URL: http://127.0.0.1:8080
+          GATEWAY_API_KEY: sk-demo-123
+          MOCK_ADMIN_URL: http://127.0.0.1:9101
+
+  ci-scripts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install pytest==9.1.1
+      - run: python tools/ci/check_pins.py
+      - run: python tools/ci/check_trivyignore.py .trivyignore.yaml
+      - run: pytest tools/ci -q

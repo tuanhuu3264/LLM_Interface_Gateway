@@ -1,0 +1,13 @@
+# Trivy ignore list. It is empty on purpose: every entry is an exception to the
+# security gate and must carry a reason and an expiry date.
+#
+# Rules enforced by tools/ci/check_trivyignore.py:
+#   - every entry needs `statement` (why it is safe to ignore) and `expired_at`;
+#   - `expired_at` is at most 90 days from today;
+#   - an entry expiring within 7 days produces a warning.
+#
+# Template (copy under `vulnerabilities:`):
+#   - id: CVE-0000-00000
+#     statement: "Not reachable: the vulnerable function is never called. Tracking issue #0."
+#     expired_at: 2027-01-31
+vulnerabilities: []

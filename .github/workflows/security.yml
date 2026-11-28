@@ -1,0 +1,144 @@
+name: security
+
+# D14: supply-chain gate.
+#   - Trivy is the CLI release tarball, pinned by version and sha256 (not
+#     trivy-action, whose tags were rewritten in March 2026).
+#   - Every `uses:` is a full commit SHA (tools/ci/check_pins.py enforces it).
+#   - Exceptions live in .trivyignore.yaml and must carry expired_at
+#     (tools/ci/check_trivyignore.py enforces it, Trivy ignores expired entries).
+#   - No pull_request_target, so a fork PR never runs with secrets.
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  schedule:
+    - cron: "17 3 * * 1"   # weekly, catches new CVEs in unchanged code
+
+# Least privilege by default; the Trivy job asks for security-events itself.
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # TODO(owner): set both together from the official release page
+  # (https://github.com/aquasecurity/trivy/releases): the version tag, and the
+  # sha256 of trivy_<version without v>_Linux-64bit.tar.gz from that release's
+  # checksums file. The "Check pins" step fails while a TODO is left, on purpose.
+  TRIVY_VERSION: "TODO(owner)"
+  TRIVY_SHA256: "TODO(owner)"
+  GOVULNCHECK_VERSION: v1.1.4
+
+jobs:
+  ignore-file:
+    # Fails on an exception without statement/expired_at or one expiring in
+    # more than 90 days; warns when one expires within 7 days.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python tools/ci/check_pins.py
+      - run: python tools/ci/check_trivyignore.py .trivyignore.yaml
+
+  trivy:
+    runs-on: ubuntu-24.04
+    needs: ignore-file
+    permissions:
+      contents: read
+      security-events: write   # only to upload SARIF; needed by this job alone
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check Trivy pin is set
+        run: |
+          case "$TRIVY_VERSION$TRIVY_SHA256" in
+            *TODO*) echo "::error::Set TRIVY_VERSION and TRIVY_SHA256 in security.yml (see the TODO(owner) note)"; exit 1 ;;
+          esac
+          case "$TRIVY_SHA256" in
+            *[!0-9a-f]*|"") echo "::error::TRIVY_SHA256 must be 64 lowercase hex characters"; exit 1 ;;
+          esac
+          [ "${#TRIVY_SHA256}" -eq 64 ] || { echo "::error::TRIVY_SHA256 must be 64 characters"; exit 1; }
+
+      - name: Install Trivy (pinned, checksum verified)
+        run: |
+          archive="trivy_${TRIVY_VERSION#v}_Linux-64bit.tar.gz"
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/aquasecurity/trivy/releases/download/${TRIVY_VERSION}/${archive}"
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict -
+          mkdir -p "$RUNNER_TEMP/trivy"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/trivy" trivy
+          echo "$RUNNER_TEMP/trivy" >> "$GITHUB_PATH"
+
+      # Vulnerabilities, secrets and misconfigurations across the tree. Only
+      # HIGH/CRITICAL that already have a fix block the build. Findings go to a
+      # SARIF file first so they reach the Security tab even when this fails.
+      - name: Trivy fs (vuln, secret, misconfig)
+        run: |
+          trivy fs . \
+            --scanners vuln,secret,misconfig \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --ignorefile .trivyignore.yaml \
+            --skip-dirs .git \
+            --format sarif --output "$RUNNER_TEMP/trivy-fs.sarif" \
+            --exit-code 1
+
+      # IaC and Dockerfiles, checked on their own so the report names them.
+      - name: Trivy config (deploy, Dockerfiles, workflows)
+        run: |
+          trivy config . \
+            --severity HIGH,CRITICAL \
+            --ignorefile .trivyignore.yaml \
+            --skip-dirs .git \
+            --format sarif --output "$RUNNER_TEMP/trivy-config.sarif" \
+            --exit-code 1
+
+      # Plain secret scan with a readable table in the job log.
+      - name: Trivy secret
+        run: |
+          trivy fs . \
+            --scanners secret \
+            --ignorefile .trivyignore.yaml \
+            --skip-dirs .git \
+            --exit-code 1
+
+      # Upload through the code-scanning REST API with the gh CLI that ships on
+      # the runner, so no extra third-party action has to be pinned. A fork PR
+      # gets a read-only token, so the upload is skipped there.
+      - name: Upload SARIF
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for f in trivy-fs trivy-config; do
+            [ -s "$RUNNER_TEMP/$f.sarif" ] || continue
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/code-scanning/sarifs" \
+              -f commit_sha="${GITHUB_SHA}" \
+              -f ref="${GITHUB_REF}" \
+              -f tool_name="$f" \
+              -f sarif="$(gzip -c "$RUNNER_TEMP/$f.sarif" | base64 -w0)" \
+              >/dev/null
+          done
+
+  govulncheck:
+    # Reports only vulnerabilities in code the gateway can actually reach (S-10).
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go install golang.org/x/vuln/cmd/govulncheck@${{ env.GOVULNCHECK_VERSION }}
+      - run: govulncheck ./...

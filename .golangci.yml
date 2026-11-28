@@ -1,0 +1,34 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - govet
+    - staticcheck
+    - errcheck
+    - gosec
+    - revive
+  settings:
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+          disabled: true
+        - name: var-naming
+        - name: error-return
+        - name: error-naming
+        - name: context-as-argument
+    gosec:
+      excludes:
+        # G104 is covered by errcheck.
+        - G104
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - gosec
+          - errcheck
