@@ -1,0 +1,46 @@
+{
+  "gate": "plan",
+  "slug": "llm-inference-gateway",
+  "mode": "full",
+  "decision": "approved_with_changes",
+  "approver": "Tuấn",
+  "approved_at": "2026-11-28",
+  "items": [
+    { "ref": "D1", "decision": "approved", "chosen_option": "A", "note": "Một go.mod; ports/ + internal/ mỗi context" },
+    { "ref": "D2", "decision": "changed", "chosen_option": "A", "note": "Giữ A (net/http stdlib + relay SSE tự viết). Phương án dự phòng đổi từ 'chi + ReverseProxy' thành 'net/http stdlib + httputil.ReverseProxy', bỏ chi." },
+    { "ref": "D3", "decision": "approved", "chosen_option": "A", "note": "BPE thuần Go + golden test" },
+    { "ref": "D4", "decision": "approved", "chosen_option": "A", "note": "Một cluster Postgres, schema gateway + billing, role tách" },
+    { "ref": "D5", "decision": "approved", "chosen_option": "A", "note": "pgx/v5 + SQL tay + goose" },
+    { "ref": "D6", "decision": "approved", "chosen_option": "A", "note": "Vòng đời request; Q2–Q4 đã được Owner xác nhận" },
+    { "ref": "D7", "decision": "approved", "chosen_option": "A", "note": "Ledger accounts/transactions/entries, bất biến ở DB" },
+    { "ref": "D8", "decision": "approved", "chosen_option": "A", "note": "franz-go + relay polling; KRaft local, Strimzi trên K8s" },
+    { "ref": "D9", "decision": "approved", "chosen_option": "A", "note": "OTel + Prometheus + slog; otel-lgtm local" },
+    { "ref": "D10", "decision": "approved", "chosen_option": "A", "note": "Compose có profile, image chính thức, container preflight" },
+    { "ref": "D11", "decision": "approved", "chosen_option": "A", "note": "EKS + 3 node spot t3.large, không NAT, us-east-1" },
+    { "ref": "D12", "decision": "approved", "chosen_option": "A", "note": "In-cluster CloudNativePG, Strimzi, Sentinel" },
+    { "ref": "D13", "decision": "approved", "chosen_option": "A", "note": "GHCR" },
+    { "ref": "D14", "decision": "approved", "chosen_option": "A", "note": "Action ghim SHA, Trivy CLI có checksum, ngoại lệ có hạn" },
+    { "ref": "D15", "decision": "approved", "chosen_option": "A", "note": "Terraform bootstrap + session, reaper cron + watchdog Lambda" },
+    { "ref": "D16", "decision": "approved", "chosen_option": "A", "note": "Harness Python, nhánh perf-data" },
+    { "ref": "D17", "decision": "approved", "chosen_option": "A", "note": "pgvector cùng cluster" },
+    { "ref": "REF-1", "decision": "approved", "note": "AC-52 kiểm với 3 replica gateway, phục vụ ≤ 5 s, có thể một lần 409 trong ~2 s đầu; gộp vào po-decision ở lần duyệt lại CỔNG 1 (T-27)" },
+    { "ref": "REF-2", "decision": "approved", "note": "AC-47 thêm ca (e): backfill từ chối 'key in progress' khi key đang bị giữ; gộp vào po-decision ở lần duyệt lại CỔNG 1 (T-27)" }
+  ],
+  "conditions": [
+    "security-scan điều kiện 1 — trước T-03/T-05: /metrics và endpoint vận hành chạy listener/cổng riêng; read deadline cho body; traceparent từ client coi là public; adapter upstream dựng header từ allowlist, gỡ Authorization của tenant, có test khẳng định mock không nhận key tenant (S-5, S-6, S-7).",
+    "security-scan điều kiện 2 — re-plan M2 (T-15/T-16): Redis ACL/mật khẩu cho gateway; quy trình sinh/xoay/thu hồi API key tĩnh (≥ 128 bit entropy, nhiều hash hoạt động cùng lúc mỗi tenant) (S-4, S-9).",
+    "security-scan điều kiện 3 — re-plan M3 (T-17/T-18/T-19): role migration_owner (NOLOGIN) sở hữu schema/bảng, role runtime không phải owner; role riêng cho backfill/reverse; test âm UPDATE/DELETE/TRUNCATE/DISABLE TRIGGER thất bại với billing_app; Kafka listener có xác thực + ACL theo KafkaUser; operator_id lấy từ danh tính hệ thống (S-3, S-4, S-8).",
+    "security-scan điều kiện 4 — re-plan M6 (T-23/T-24/T-25): NLB giới hạn nguồn (loadBalancerSourceRanges), Grafana/ArgoCD chỉ qua port-forward, IMDSv2 hop limit 1, NetworkPolicy mặc định chặn; trust OIDC đúng dạng sub có environment; đường destroy của reaper không cần mở rộng endpoint EKS hay quyền wildcard (S-1, S-2, S-11).",
+    "Trả lời security-scan Q1: endpoint gateway trên AWS chỉ mở cho IP của Owner; người xem dùng demo local hoặc video.",
+    "Trả lời security-scan Q2: bật xác thực Kafka (SCRAM) và Redis (ACL) cả ở compose local.",
+    "Trả lời security-scan Q3: buổi GPU thuê, harness gọi vLLM/NIM qua SSH tunnel, không mở endpoint ra Internet.",
+    "S-14 đã xử lý: repo dùng email cá nhân (git config --local), commit CỔNG 1 đã sửa tác giả trước khi push.",
+    "Lịch: Q6 (M4 hay M6 AWS khi thiếu giờ) quyết ở checkpoint T-27 sau cổng M3, dùng số giờ thật của M1–M3."
+  ],
+  "approved_files": [
+    { "path": "docs/plans/po/llm-inference-gateway/tl-decision.json", "sha": "6c060bcfdee04deeb879ccd63f33eb9041a79352" },
+    { "path": "docs/plans/po/llm-inference-gateway/security-scan.json", "sha": "3dd84950a57bca8753ee54ac7bc2d9ab0e4142f3" },
+    { "path": "docs/plans/po/llm-inference-gateway/biz-tech-bridge.json", "sha": "886f6ec6df61ffc8ce815874959107071efebe88" }
+  ],
+  "scan_summary": { "verdict": "APPROVE_WITH_CONDITIONS", "blocking_open": 0 }
+}
