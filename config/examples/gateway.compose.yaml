@@ -1,0 +1,44 @@
+# Gateway config used inside the compose "core" profile. Addresses are the
+# container's own; the compose file publishes them on 127.0.0.1 only.
+server:
+  listen_addr: 0.0.0.0:8080
+  ops_addr: 0.0.0.0:9090
+
+backends:
+  - name: mock-a
+    base_url: http://mock-a:9001
+  - name: mock-b
+    base_url: http://mock-b:9001
+
+models:
+  - name: qwen2.5-0.5b
+    backends: [mock-a, mock-b]   # the owner router spreads requests over both
+
+tenants:
+  - id: demo
+    key_sha256: 581d86c3c49e76bb1a5ff68efc6d0725b4ee06b5bf3b246560a4411f37c62dcc   # key: sk-demo-123
+
+admission:
+  max_inflight: 4096
+
+usage:
+  fallback: "off"
+
+otel:
+  enabled: true
+  endpoint: otel-lgtm:4317
+  insecure: true
+  sampler_ratio: 0.1
+
+metrics:
+  enabled: true
+
+# Circuit breaker per backend (T-08, ADR 0001). enabled: false is the rollback.
+breaker:
+  enabled: true
+  fail_threshold: 5
+  open_for: 10s
+  max_probes: 1
+
+features:
+  router_impl: owner   # single = M1 placeholder (first backend only)

@@ -1,0 +1,14 @@
+# Grafana provisioning for the otel-lgtm container (mounted by compose.yaml as
+# /otel-lgtm/grafana/conf/provisioning/dashboards/custom.yaml). Every JSON file
+# in deploy/compose/grafana/dashboards/ shows up under the "LLM Gateway" folder.
+apiVersion: 1
+
+providers:
+  - name: "LLM Gateway"
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /otel-lgtm/grafana/conf/provisioning/dashboards/custom
+      foldersFromFilesStructure: false

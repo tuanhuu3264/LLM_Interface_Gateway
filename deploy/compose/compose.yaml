@@ -1,0 +1,125 @@
+# Local stack for milestone M1.
+#   docker compose -f deploy/compose/compose.yaml --profile core up -d --wait
+#   docker compose -f deploy/compose/compose.yaml --profile ollama up -d --wait
+#   docker compose -f deploy/compose/compose.yaml --profile core --profile ollama down -v
+#
+# Profiles "ha", "data" and "demo" are reserved for M2/M3 and not defined yet.
+# Every published port is bound to 127.0.0.1. The mock admin port (9101) is not
+# published at all: it is reachable only from inside the compose network.
+name: llm-gateway
+
+services:
+  gateway:
+    profiles: [core]
+    build:
+      context: ../..
+      dockerfile: cmd/gateway/Dockerfile
+    image: llm-inference-gateway:dev
+    command: ["-config", "/etc/gateway/gateway.yaml"]
+    volumes:
+      - ../../config/examples/gateway.compose.yaml:/etc/gateway/gateway.yaml:ro
+    ports:
+      - "127.0.0.1:8080:8080"   # API
+      - "127.0.0.1:9090:9090"   # ops: /metrics /healthz /readyz
+    healthcheck:
+      test: ["CMD", "/gateway", "-healthcheck", "http://127.0.0.1:9090/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+    depends_on:
+      mock-a: {condition: service_healthy}
+      mock-b: {condition: service_healthy}
+      otel-lgtm: {condition: service_started}
+    cpus: 2
+    mem_limit: 512m
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  mock-a: &mock
+    profiles: [core]
+    build:
+      context: ../..
+      dockerfile: cmd/mockbackend/Dockerfile
+    image: llm-mockbackend:dev
+    command: ["-listen", "0.0.0.0:9001", "-admin-listen", "0.0.0.0:9101"]
+    healthcheck:
+      test: ["CMD", "/mockbackend", "-healthcheck", "http://127.0.0.1:9001/v1/models"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    cpus: 1
+    mem_limit: 128m
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  mock-b:
+    <<: *mock
+
+  # Traces, logs and dashboards (Grafana, Tempo, Loki, Prometheus in one image).
+  otel-lgtm:
+    profiles: [core]
+    image: grafana/otel-lgtm:0.11.0@sha256:0d4e0cbb87b38112ba4b8e411f81925ab0f78cce3c5b219c327e8b06c1b67c23
+    ports:
+      - "127.0.0.1:3000:3000"   # Grafana
+    volumes:
+      # Prometheus scrapes the gateway's ops listener (gateway:9090).
+      - ./otel-lgtm/prometheus.yaml:/otel-lgtm/prometheus.yaml:ro
+      # M1 dashboard, provisioned into the "LLM Gateway" folder.
+      - ./grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/custom.yaml:ro
+      - ./grafana/dashboards:/otel-lgtm/grafana/conf/provisioning/dashboards/custom:ro
+    cpus: 2
+    mem_limit: 1536m
+
+  ollama:
+    profiles: [ollama]
+    image: ollama/ollama:0.12.0@sha256:14def4e0b9ac8c91b3ec6f7fa7684c924ffe244541d5fd827d9b89035cc33310
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: 4g
+
+  # One-shot job: pull the model into the volume, then exit.
+  ollama-init:
+    profiles: [ollama]
+    image: ollama/ollama:0.12.0@sha256:14def4e0b9ac8c91b3ec6f7fa7684c924ffe244541d5fd827d9b89035cc33310
+    environment:
+      OLLAMA_HOST: ollama:11434
+    entrypoint: ["ollama", "pull", "qwen2.5:0.5b"]
+    depends_on:
+      ollama: {condition: service_healthy}
+    restart: "no"
+
+  gateway-ollama:
+    profiles: [ollama]
+    build:
+      context: ../..
+      dockerfile: cmd/gateway/Dockerfile
+    image: llm-inference-gateway:dev
+    command: ["-config", "/etc/gateway/gateway.yaml"]
+    volumes:
+      - ../../config/examples/gateway.ollama.yaml:/etc/gateway/gateway.yaml:ro
+    ports:
+      - "127.0.0.1:8081:8080"
+      - "127.0.0.1:9091:9090"
+    healthcheck:
+      test: ["CMD", "/gateway", "-healthcheck", "http://127.0.0.1:9090/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      ollama-init: {condition: service_completed_successfully}
+    cpus: 2
+    mem_limit: 512m
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+volumes:
+  ollama-models:

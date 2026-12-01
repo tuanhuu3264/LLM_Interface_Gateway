@@ -1,0 +1,22 @@
+# Prometheus config for the otel-lgtm container (mounted by compose.yaml as
+# /otel-lgtm/prometheus.yaml; it replaces the image default).
+#
+# The gateway is scraped on its separate ops listener (gateway:9090), never on
+# the public API port (8080). The ops port is not published beyond 127.0.0.1.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+
+# Needed by the image: OTLP metrics are written into this Prometheus, and
+# samples may arrive slightly out of order.
+storage:
+  tsdb:
+    out_of_order_time_window: 30m
+
+scrape_configs:
+  - job_name: llm-gateway
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["gateway:9090"]
+        labels:
+          service: llm-gateway

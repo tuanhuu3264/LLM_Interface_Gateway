@@ -1,0 +1,25 @@
+{
+  "slug": "llm-inference-gateway",
+  "set_at": "2026-11-28",
+  "approved_sensitive": [
+    "go.mod",
+    "go.sum",
+    "cmd/gateway/Dockerfile",
+    "cmd/mockbackend/Dockerfile",
+    "deploy/compose/compose.yaml",
+    ".github/workflows/ci.yml",
+    ".github/dependabot.yml",
+    ".trivyignore.yaml",
+    "docs/adr/0000-template.md",
+    "docs/adr/README.md",
+    "src/contexts/llm_gateway/internal/httpapi/auth.go",
+    ".env.example",
+    "deploy/compose/grafana/dashboards.yaml",
+    "deploy/compose/grafana/dashboards/gateway-m1.json",
+    "deploy/compose/otel-lgtm/prometheus.yaml",
+    "tools/tokgolden/requirements.txt",
+    "tests/sdk/requirements.txt",
+    ".github/workflows/security.yml",
+    ".dockerignore"
+  ]
+}

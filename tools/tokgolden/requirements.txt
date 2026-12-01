@@ -1,0 +1,5 @@
+# Python dependencies of tools/tokgolden/golden.py. Install with:
+#   pip install -r tools/tokgolden/requirements.txt
+# The reference tokenizer is the Hugging Face library, pinned so the golden
+# numbers do not move between runs.
+tokenizers==0.19.1

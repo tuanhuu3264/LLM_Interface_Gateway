@@ -1,0 +1,25 @@
+# Secrets and local environment
+.env
+*.pem
+*.key
+
+# Terraform state (never commit)
+*.tfstate
+*.tfstate.*
+.terraform/
+
+# Benchmark scratch output (committed results live in bench/results/)
+bench/tmp/
+
+# Go / editor build output
+/bin/
+*.test
+*.out
+coverage.*
+.idea/
+.vscode/
+
+# Python
+__pycache__/
+.venv/
+*.pyc
