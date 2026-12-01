@@ -38,9 +38,9 @@ type Metrics struct {
 	StreamInterrupted  prometheus.Counter
 	KeepaliveSent      prometheus.Counter
 
-	// Defined here for the owner-written router and breaker (T-07, T-08);
-	// nothing in M1 updates them.
-	CircuitState    *prometheus.GaugeVec // backend
+	// Defined here for the owner-written router (T-07); nothing in M1 updates
+	// them. circuit_state lives in package breaker, which registers it on
+	// Registry itself (metrics are owned by the component that produces them).
 	BackendSelected *prometheus.CounterVec
 	BackendEWMA     *prometheus.GaugeVec
 }
@@ -61,12 +61,11 @@ func NewMetrics() *Metrics {
 		RejectedOverloaded: prometheus.NewCounter(prometheus.CounterOpts{Name: "rejected_overloaded_total", Help: "Requests rejected with 503 overloaded."}),
 		StreamInterrupted:  prometheus.NewCounter(prometheus.CounterOpts{Name: "stream_interrupted_total", Help: "Streams cut after the first byte."}),
 		KeepaliveSent:      prometheus.NewCounter(prometheus.CounterOpts{Name: "keepalive_sent_total", Help: "SSE keep-alive comments sent."}),
-		CircuitState:       prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "circuit_state", Help: "0 closed, 1 open, 2 half-open."}, []string{"backend"}),
 		BackendSelected:    prometheus.NewCounterVec(prometheus.CounterOpts{Name: "backend_selected_total", Help: "Backend picks."}, []string{"backend"}),
 		BackendEWMA:        prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "backend_latency_ewma", Help: "EWMA latency in seconds."}, []string{"backend"}),
 	}
 	m.Registry.MustRegister(m.RequestDuration, m.UpstreamTTFT, m.Inflight, m.RejectedOverloaded,
-		m.StreamInterrupted, m.KeepaliveSent, m.CircuitState, m.BackendSelected, m.BackendEWMA)
+		m.StreamInterrupted, m.KeepaliveSent, m.BackendSelected, m.BackendEWMA)
 	return m
 }
 

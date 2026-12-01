@@ -3,9 +3,12 @@
 package breaker
 
 import (
-	"llm-inference-gateway/src/contexts/llm_gateway/ports"
 	"sync"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+
+	"llm-inference-gateway/src/contexts/llm_gateway/ports"
 )
 
 // Breaker implements ports.Breaker.
@@ -32,6 +35,7 @@ type Breaker struct {
 	openFor       time.Duration
 	maxProbes     int
 	failThreshold int
+	m             *metrics
 }
 
 type BreakerConfig struct {
@@ -39,6 +43,9 @@ type BreakerConfig struct {
 	OpenFor       time.Duration
 	MaxProbes     int
 	FailThreshold int
+
+	// observer for prometheus metrics; nil disables metrics.
+	Registerer prometheus.Registerer
 }
 
 var _ ports.Breaker = (*Breaker)(nil)
@@ -50,7 +57,7 @@ func New(config BreakerConfig) *Breaker {
 		openFor:       config.OpenFor,
 		maxProbes:     config.MaxProbes,
 		failThreshold: config.FailThreshold,
-		mu:            sync.Mutex{},
+		m:             newMetrics(config.Registerer),
 	}
 }
 
@@ -73,6 +80,7 @@ func (b *Breaker) Allow(backend string) bool {
 		s.state = StateHalfOpen
 		s.probing = 0
 		b.backendStates[backend] = s
+		b.m.setState(backend, StateHalfOpen) // Open → Half-open (theo đồng hồ)
 		fallthrough
 	case StateHalfOpen:
 		if s.probing >= b.maxProbes {
@@ -87,12 +95,15 @@ func (b *Breaker) Allow(backend string) bool {
 }
 
 func (b *Breaker) Record(backend string, success bool) {
+	b.m.record(backend, success)
+
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	s, ok := b.backendStates[backend]
 	if !ok {
 		s = backendState{state: StateClosed}
+		b.m.setState(backend, StateClosed)
 	}
 
 	switch s.state {
@@ -103,7 +114,7 @@ func (b *Breaker) Record(backend string, success bool) {
 		}
 		s.failures++
 		if s.failures >= b.failThreshold {
-			b.open(&s)
+			b.open(backend, &s)
 		}
 
 	case StateHalfOpen:
@@ -114,8 +125,9 @@ func (b *Breaker) Record(backend string, success bool) {
 			s.state = StateClosed
 			s.failures = 0
 			s.probing = 0
+			b.m.setState(backend, StateClosed)
 		} else {
-			b.open(&s)
+			b.open(backend, &s)
 		}
 
 	case StateOpen:
@@ -124,9 +136,11 @@ func (b *Breaker) Record(backend string, success bool) {
 	b.backendStates[backend] = s
 }
 
-func (b *Breaker) open(s *backendState) {
+func (b *Breaker) open(backend string, s *backendState) {
 	s.state = StateOpen
 	s.openedAt = b.clock.Now()
 	s.failures = 0
 	s.probing = 0
+	b.m.setState(backend, StateOpen)
+	b.m.opened.WithLabelValues(backend).Inc() // mỗi lần mở (kể cả mở lại từ half-open)
 }

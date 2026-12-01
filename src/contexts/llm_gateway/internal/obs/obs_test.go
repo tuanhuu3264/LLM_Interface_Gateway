@@ -86,8 +86,9 @@ func TestMetricsLabelsAreBounded(t *testing.T) {
 	rr := httptest.NewRecorder()
 	m.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/metrics", nil))
 	body := rr.Body.String()
-	for _, want := range []string{"http_request_duration_seconds", "upstream_ttft_seconds", "inflight", "circuit_state", "stream_interrupted_total", "keepalive_sent_total"} {
-		if !strings.Contains(body, want) && want != "circuit_state" {
+	// circuit_state is owned and tested by package breaker.
+	for _, want := range []string{"http_request_duration_seconds", "upstream_ttft_seconds", "inflight", "stream_interrupted_total", "keepalive_sent_total"} {
+		if !strings.Contains(body, want) {
 			t.Errorf("metric %s missing", want)
 		}
 	}

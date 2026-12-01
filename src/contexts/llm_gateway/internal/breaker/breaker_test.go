@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"llm-inference-gateway/src/contexts/llm_gateway/ports/porttest"
 )
 
@@ -152,6 +154,120 @@ func TestHalfOpenProbeFailureReopens(t *testing.T) {
 	clk.Advance(1 * time.Second)
 	if !b.Allow("a") {
 		t.Fatal(`Allow("a") = false 10s after re-opening, want true (next probe)`)
+	}
+}
+
+// TestCircuitStateMetric: circuit_state{backend} theo đúng từng chuyển trạng thái
+// (0 closed, 1 open, 2 half-open), đăng ký vào registry được truyền vào.
+func TestCircuitStateMetric(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	clk := &fakeClock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	b := New(BreakerConfig{
+		Clock: clk, OpenFor: 10 * time.Second, MaxProbes: 1, FailThreshold: 5,
+		Registerer: reg,
+	})
+	state := func() float64 { return metricValue(t, reg, "circuit_state", map[string]string{"backend": "a"}) }
+
+	b.Record("a", true)
+	if got := state(); got != 0 {
+		t.Fatalf("circuit_state{a} = %v after first success, want 0 (closed)", got)
+	}
+	for range 5 {
+		b.Record("a", false)
+	}
+	if got := state(); got != 1 {
+		t.Fatalf("circuit_state{a} = %v after 5 failures, want 1 (open)", got)
+	}
+	clk.Advance(10 * time.Second)
+	b.Allow("a") // hết OpenFor → half-open
+	if got := state(); got != 2 {
+		t.Fatalf("circuit_state{a} = %v after OpenFor, want 2 (half-open)", got)
+	}
+	b.Record("a", true) // request thử thành công
+	if got := state(); got != 0 {
+		t.Fatalf("circuit_state{a} = %v after a successful probe, want 0 (closed)", got)
+	}
+}
+
+// TestCircuitCounters: circuit_records_total đếm mọi kết quả (kể cả lúc Open),
+// circuit_opened_total đếm mỗi lần mở, kể cả mở lại sau probe lỗi.
+// Gauge circuit_state không bị Inc() làm lệch khỏi 0/1/2.
+func TestCircuitCounters(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	clk := &fakeClock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	b := New(BreakerConfig{
+		Clock: clk, OpenFor: 10 * time.Second, MaxProbes: 1, FailThreshold: 5,
+		Registerer: reg,
+	})
+	val := func(name string, labels map[string]string) float64 { return metricValue(t, reg, name, labels) }
+
+	b.Record("a", true) // 1 success
+	for range 5 {
+		b.Record("a", false) // 5 failure → mở lần 1
+	}
+	b.Record("a", false) // kết quả muộn khi đang Open: vẫn đếm, không mở thêm
+
+	clk.Advance(10 * time.Second)
+	b.Allow("a")         // half-open, probe
+	b.Record("a", false) // probe lỗi → mở lần 2
+
+	if got := val("circuit_records_total", map[string]string{"backend": "a", "result": "success"}); got != 1 {
+		t.Errorf(`circuit_records_total{a,success} = %v, want 1`, got)
+	}
+	if got := val("circuit_records_total", map[string]string{"backend": "a", "result": "failure"}); got != 7 {
+		t.Errorf(`circuit_records_total{a,failure} = %v, want 7 (5 + 1 late + 1 probe)`, got)
+	}
+	if got := val("circuit_opened_total", map[string]string{"backend": "a"}); got != 2 {
+		t.Errorf(`circuit_opened_total{a} = %v, want 2 (threshold + failed probe)`, got)
+	}
+	if got := val("circuit_state", map[string]string{"backend": "a"}); got != 1 {
+		t.Errorf(`circuit_state{a} = %v, want 1 (open); the gauge must never be incremented`, got)
+	}
+}
+
+// metricValue đọc một gauge hoặc counter từ chính registry được truyền vào
+// breaker (cái mà obs phục vụ ở /metrics), nên cũng kiểm luôn việc đăng ký.
+// labels phải khớp đủ. Dùng reg.Gather() thay vì prometheus/testutil để không
+// kéo thêm phụ thuộc.
+func metricValue(t *testing.T, reg *prometheus.Registry, name string, labels map[string]string) float64 {
+	t.Helper()
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatalf("Gather: %v", err)
+	}
+	for _, mf := range families {
+		if mf.GetName() != name {
+			continue
+		}
+		for _, m := range mf.GetMetric() {
+			matched := 0
+			for _, l := range m.GetLabel() {
+				if want, ok := labels[l.GetName()]; ok && want == l.GetValue() {
+					matched++
+				}
+			}
+			if matched != len(labels) {
+				continue
+			}
+			if c := m.GetCounter(); c != nil {
+				return c.GetValue()
+			}
+			return m.GetGauge().GetValue()
+		}
+	}
+	t.Fatalf("%s%v not found in registry", name, labels)
+	return 0
+}
+
+// TestNilRegistererIsAllowed: breaker dùng được khi không truyền registry
+// (unit test không quan tâm metric), không panic.
+func TestNilRegistererIsAllowed(t *testing.T) {
+	b, _ := newTestBreaker() // Registerer = nil
+	for range 5 {
+		b.Record("a", false)
+	}
+	if b.Allow("a") {
+		t.Fatal(`Allow("a") = true after 5 failures with nil Registerer, want false`)
 	}
 }
 
