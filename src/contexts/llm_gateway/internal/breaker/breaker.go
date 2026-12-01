@@ -1,5 +1,6 @@
-// Package breaker is the per-backend circuit breaker. OWNER CORE (T-08): the
-// owner writes the state machine; this file is only the skeleton.
+// Package breaker is the per-backend circuit breaker (T-08, owner core):
+// closed / open / half-open on consecutive failures. See
+// docs/adr/0001-circuit-breaker.md.
 package breaker
 
 import (

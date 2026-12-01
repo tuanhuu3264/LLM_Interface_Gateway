@@ -51,7 +51,7 @@ func Breaker(t *testing.T, b ports.Breaker) {
 	if !b.Allow("backend-a") {
 		t.Fatal("Allow for an unseen backend = false, want true")
 	}
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		b.Record("backend-a", false)
 	}
 	if b.Allow("backend-a") {

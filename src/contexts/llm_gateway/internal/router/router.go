@@ -1,8 +1,7 @@
-// Package router chooses a backend per request. OWNER CORE (T-07): the owner
-// writes the policy; this file is only the skeleton.
-//
-// Until the owner finishes it, the gateway is wired to the single-backend
-// placeholder in package singlebackend (config features.router_impl = single).
+// Package router chooses a backend per request (T-07, owner core): power of
+// two choices over EWMA latency × requests in flight, guarded by the circuit
+// breaker. Selected with features.router_impl = owner. See
+// docs/adr/0002-router.md.
 package router
 
 import (

@@ -9,8 +9,6 @@ import (
 	"llm-inference-gateway/src/contexts/llm_gateway/ports/porttest"
 )
 
-const ownerCore = "OWNER-CORE (T-08): remove this Skip when the breaker is written"
-
 // fakeClock là đồng hồ giả: test tự đẩy thời gian bằng Advance thay vì sleep.
 type fakeClock struct{ now time.Time }
 
@@ -52,7 +50,7 @@ func TestAC6_FailureOpensCircuit(t *testing.T) {
 	b, _ := newTestBreaker()
 
 	// 2. Hành động: backend "a" bị lỗi 5 lần liên tiếp, backend "b" vẫn ổn.
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		b.Record("a", false)
 	}
 
@@ -64,28 +62,27 @@ func TestAC6_FailureOpensCircuit(t *testing.T) {
 	if !b.Allow("b") {
 		t.Fatal("expected backend 'b' to be allowed after backend 'a' failures")
 	}
-	// TODO(owner): with a fake clock, record N consecutive pre-first-byte
-	// failures for "a", expect Allow("a") == false while Allow("b") == true.
 }
 
 // TestAC7_AllOpenMeansNoBackend encodes AC-7 (breaker part): when every backend
 // is open the router has nothing to pick and the gateway answers 503
 // upstream_unavailable within 1 s.
 func TestAC7_AllOpenMeansNoBackend(t *testing.T) {
-	// TODO(owner): open both "a" and "b"; expect Allow false for both.
-
 	// 1. chuẩn bị breaker mới, ngưỡng 5 lỗi liên tiếp
 	b, _ := newTestBreaker()
 
 	// 2. Hành động: backend "a" bị lỗi 5 lần liên tiếp, backend "b" cũng vậy.
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		b.Record("a", false)
 		b.Record("b", false)
 	}
 
 	// 3. Kỳ vọng: cả hai backend đều bị cắt mạch.
-	if b.Allow("a") || b.Allow("b") {
-		t.Fatal("expected both backends to be disallowed after failures")
+	if b.Allow("a") {
+		t.Fatal(`Allow("a") = true after 5 failures, want false`)
+	}
+	if b.Allow("b") {
+		t.Fatal(`Allow("b") = true after 5 failures, want false`)
 	}
 }
 
@@ -97,7 +94,7 @@ func TestHalfOpenRecovery(t *testing.T) {
 	b, clk := newTestBreaker()
 
 	// 2. Hành động: backend "a" bị lỗi 5 lần liên tiếp.
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		b.Record("a", false)
 	}
 	// 3. Kỳ vọng: backend "a" bị cắt mạch.
@@ -134,7 +131,7 @@ func TestHalfOpenRecovery(t *testing.T) {
 // lại thời gian mở từ lúc đó.
 func TestHalfOpenProbeFailureReopens(t *testing.T) {
 	b, clk := newTestBreaker()
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		b.Record("a", false)
 	}
 	clk.Advance(10 * time.Second)
@@ -280,7 +277,7 @@ func TestClientErrorsAreNotFailures(t *testing.T) {
 	b, _ := newTestBreaker()
 
 	// a) Nhiều 4xx (ghi là success=true) không bao giờ mở mạch.
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		b.Record("a", true)
 	}
 	if !b.Allow("a") {
@@ -289,8 +286,8 @@ func TestClientErrorsAreNotFailures(t *testing.T) {
 
 	// b) Lỗi thật xen kẽ thành công không cộng dồn: mỗi vòng 4 lỗi (dưới ngưỡng 5)
 	//    rồi 1 thành công xoá chuỗi lỗi liên tiếp.
-	for round := 0; round < 3; round++ {
-		for i := 0; i < 4; i++ {
+	for range 3 {
+		for range 4 {
 			b.Record("a", false)
 		}
 		b.Record("a", true)

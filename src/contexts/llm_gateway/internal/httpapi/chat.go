@@ -116,7 +116,7 @@ func (s *Server) writeUpstreamError(w http.ResponseWriter, err error) {
 func (s *Server) nonStream(w http.ResponseWriter, r *http.Request, ri *reqInfo, req ports.ChatRequest) {
 	var lastErr error
 	var exclude []string
-	for attempt := 0; attempt < maxAttempts; attempt++ {
+	for range maxAttempts {
 		b, err := s.d.Router.Pick(r.Context(), req.Model, exclude...)
 		if err != nil {
 			if lastErr == nil {
@@ -175,7 +175,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, ri *reqInfo, req
 
 	var lastErr error
 	var exclude []string
-	for attempt := 0; attempt < maxAttempts; attempt++ {
+	for range maxAttempts {
 		b, err := s.d.Router.Pick(ctx, req.Model, exclude...)
 		if err != nil {
 			if lastErr == nil {
