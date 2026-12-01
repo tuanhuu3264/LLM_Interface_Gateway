@@ -153,6 +153,76 @@
           "legendFormat": "keep-alive sent"
         }
       ]
+    },
+    {
+      "id": 7,
+      "type": "state-timeline",
+      "title": "Circuit state by backend",
+      "description": "circuit_state{backend} from package breaker: 0 closed (traffic flows), 1 open (backend cut off), 2 half-open (probing). A backend appears after its first reported result.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": { "text": "closed", "color": "green", "index": 0 },
+                "1": { "text": "open", "color": "red", "index": 1 },
+                "2": { "text": "half-open", "color": "yellow", "index": 2 }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": { "showValue": "never", "mergeValues": true, "rowHeight": 0.8, "legend": { "showLegend": true, "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "max by (backend) (circuit_state)",
+          "legendFormat": "{{backend}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Circuit opens and failure rate by backend",
+      "description": "How often each circuit opened (rate of circuit_opened_total over 5 m, left axis) and the share of reported results that were failures (circuit_records_total, right axis). Repeated opens mean a flapping backend or a threshold that is too low.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": { "unit": "ops" },
+        "overrides": [
+          {
+            "matcher": { "id": "byRegexp", "options": "^failure ratio .*" },
+            "properties": [
+              { "id": "custom.axisPlacement", "value": "right" },
+              { "id": "unit", "value": "percentunit" },
+              { "id": "max", "value": 1 },
+              { "id": "min", "value": 0 }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum by (backend) (rate(circuit_opened_total[5m]))",
+          "legendFormat": "opens / s {{backend}}"
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum by (backend) (rate(circuit_records_total{result=\"failure\"}[5m])) / sum by (backend) (rate(circuit_records_total[5m]))",
+          "legendFormat": "failure ratio {{backend}}"
+        }
+      ]
     }
   ]
 }

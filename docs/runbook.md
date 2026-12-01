@@ -26,7 +26,7 @@ If a panel is empty: check that the gateway is running
 (`curl http://127.0.0.1:9090/readyz`) and that the `llm-gateway` target is up in
 Grafana, Explore, Prometheus datasource, query `up{job="llm-gateway"}`.
 
-## 2. The six panels
+## 2. The eight panels
 
 | Panel | Metric | What it tells you |
 |---|---|---|
@@ -36,13 +36,37 @@ Grafana, Explore, Prometheus datasource, query `up{job="llm-gateway"}`.
 | In-flight requests and admission rejections | `inflight`, `rejected_overloaded_total` | Current concurrent requests, and how many per second were refused with 503 `overloaded` because `admission.max_inflight` was reached. Rejections above zero mean the gateway is shedding load. |
 | Upstream and server errors (5xx) | `http_request_duration_seconds_count{code=~"5.."}` | 5xx per second by route and code. 502 means the upstream failed, 503 overloaded or no backend, 504 timeout. |
 | SSE stream outcomes | `http_request_duration_seconds_count{stream="true",code="200"}`, `stream_interrupted_total`, `keepalive_sent_total` | Streams that finished, streams cut after the first byte (the client sees an error event or a broken stream), and keep-alive comments sent while the upstream was quiet. |
+| Circuit state by backend | `circuit_state{backend}` | One row per backend: green closed (traffic flows), red open (the backend is cut off), yellow half-open (one probe request is testing it). See section 2.1. |
+| Circuit opens and failure rate by backend | `circuit_opened_total`, `circuit_records_total{result}` | Opens per second over 5 m (left axis) and the share of reported results that were failures (right axis). Opens that keep coming back mean a flapping backend or a threshold set too low. |
 
-Metric labels are a small fixed set (`route`, `code`, `stream`). Request ids and
+Metric labels are a small fixed set (`route`, `code`, `stream`, `backend`,
+`result`). `backend` comes from config, so its values are bounded. Request ids and
 tenant ids are never labels.
 
-`circuit_state`, `backend_selected_total` and `backend_latency_ewma` are
-registered but nothing updates them in M1 (router and breaker come later), so the
-dashboard does not chart them.
+The circuit metrics are defined and registered by package `breaker` itself (see
+[ADR 0001](adr/0001-circuit-breaker.md)). They appear on `/metrics` only once the
+breaker is wired into the gateway with the shared registry (T-07). Until then the
+two circuit panels show "No data". `backend_selected_total` and
+`backend_latency_ewma` are registered but nothing updates them yet (router, T-07),
+so the dashboard does not chart them.
+
+### 2.1 Reading the circuit panels
+
+- **A backend turns red.** It failed `FailThreshold` times in a row before the
+  first byte (connection refused, timeout, 5xx). New requests go to the other
+  backends. Check the backend itself (`docker compose ... logs mock-a`); the
+  gateway is doing its job.
+- **Red, then yellow, then green.** After `OpenFor` the breaker lets one probe
+  request through. It succeeded, so the circuit closed. Nothing to do.
+- **Red, yellow, red again, repeating.** The backend is still broken; each failed
+  probe re-opens the circuit and restarts `OpenFor`. The opens panel climbs.
+- **Every backend of a model is red.** Clients get 503 `upstream_unavailable`
+  with `Retry-After` (AC-7). This is an outage of the backends, not of the gateway.
+- **Opens keep happening while the failure ratio stays low.** The threshold is
+  too sensitive for this backend; raise `FailThreshold` (see the ADR).
+
+4xx answers from a backend are reported as success: they are the client's fault
+and never open a circuit.
 
 ## 3. About "gateway overhead"
 

@@ -9,5 +9,5 @@ Every OWNER-CORE task ends with an ADR (plan question Q1).
 | ---- | ----------------------------- | --------------- | ------------ |
 | TODO(owner) | D2: net/http stdlib with a hand-written SSE relay (fallback: net/http + httputil.ReverseProxy) | not written | T-05 |
 | TODO(owner) | Router: backend selection, retry before first byte, fast 503 | not written | T-07 |
-| TODO(owner) | Circuit breaker per backend    | not written     | T-08 |
+| [0001](0001-circuit-breaker.md) | Circuit breaker per backend: consecutive failures, local state, metrics owned by the breaker | proposed | T-08 |
 | TODO(owner) | D14: CI gate with pinned actions and Trivy exceptions with expiry | not written | T-13 |
