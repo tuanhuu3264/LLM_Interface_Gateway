@@ -144,3 +144,15 @@ func (b *Breaker) open(backend string, s *backendState) {
 	b.m.setState(backend, StateOpen)
 	b.m.opened.WithLabelValues(backend).Inc() // mỗi lần mở (kể cả mở lại từ half-open)
 }
+
+func (b *Breaker) Healthy(backend string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	s, ok := b.backendStates[backend]
+	if !ok || s.state != StateOpen {
+		return true
+	}
+
+	return b.clock.Now().Sub(s.openedAt) >= b.openFor
+}
