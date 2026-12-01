@@ -122,6 +122,10 @@ precomposed Vietnamese count the same. The default is `off`.
 
 ## Owner-written parts
 
-The router (T-07) and the circuit breaker (T-08) are skeletons with skipped
-tests that describe AC-5, AC-6 and AC-7. Until they exist, the gateway runs a
-single-backend placeholder (`features.router_impl: single`).
+The router (T-07) and the circuit breaker (T-08) are written by the owner.
+Select them with `features.router_impl: owner` (the compose stack does): the
+router spreads requests over every backend of a model (power of two choices on
+EWMA latency × requests in flight), retries once on another backend before the
+first byte, and skips backends whose circuit is open. `breaker.enabled: false`
+turns the breaker off; `features.router_impl: single` falls back to the M1
+single-backend placeholder. See [ADR 0001](docs/adr/0001-circuit-breaker.md).

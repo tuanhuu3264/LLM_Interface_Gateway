@@ -43,12 +43,11 @@ Metric labels are a small fixed set (`route`, `code`, `stream`, `backend`,
 `result`). `backend` comes from config, so its values are bounded. Request ids and
 tenant ids are never labels.
 
-The circuit metrics are defined and registered by package `breaker` itself (see
-[ADR 0001](adr/0001-circuit-breaker.md)). They appear on `/metrics` only once the
-breaker is wired into the gateway with the shared registry (T-07). Until then the
-two circuit panels show "No data". `backend_selected_total` and
-`backend_latency_ewma` are registered but nothing updates them yet (router, T-07),
-so the dashboard does not chart them.
+The circuit metrics are defined and registered by package `breaker` itself, and
+`backend_selected_total` / `backend_latency_ewma` by package `router` (see
+[ADR 0001](adr/0001-circuit-breaker.md)). They exist only with
+`features.router_impl: owner` (the compose stack uses it). With `single`, or with
+`breaker.enabled: false`, the two circuit panels show "No data".
 
 ### 2.1 Reading the circuit panels
 
