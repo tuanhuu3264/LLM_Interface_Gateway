@@ -57,16 +57,19 @@ func (s *statusWriter) Write(b []byte) (int, error) {
 
 func (s *statusWriter) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
-// requestID is the outermost layer (D6 step 1). It gives every response an
-// x-request-id, tags the trace span with it, and records metrics and the
-// access log when the request ends. The id is always generated here; a value
-// sent by the client is ignored so ids cannot be spoofed or collide.
 func (s *Server) requestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+
 		start := time.Now()
-		ri := &reqInfo{id: s.d.IDs.NewID(), route: routeOf(r)}
+
+		ri := &reqInfo{
+			id:    s.d.IDs.NewID(),
+			route: routeOf(r),
+		}
+
 		w.Header().Set("x-request-id", ri.id)
 		obs.TagRequestID(r.Context(), ri.id)
+
 		sw := &statusWriter{ResponseWriter: w}
 		next.ServeHTTP(sw, r.WithContext(context.WithValue(r.Context(), ctxKey{}, ri)))
 
@@ -85,7 +88,7 @@ func (s *Server) requestID(next http.Handler) http.Handler {
 	})
 }
 
-// routeOf returns a label with few possible values (never the raw path).
+// need to refactor if we have more than one route and more than one request type, but for now this is enough to get the
 func routeOf(r *http.Request) string {
 	switch {
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/chat/completions":
@@ -97,7 +100,7 @@ func routeOf(r *http.Request) string {
 	}
 }
 
-// recoverer turns a panic into 500 so one bad request cannot kill the server.
+// all requests go to the same handler, which parses the body and dispatches to the right backend. The middleware chain is:
 func (s *Server) recoverer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
@@ -115,29 +118,23 @@ func (s *Server) recoverer(next http.Handler) http.Handler {
 	})
 }
 
-// bodyLimit enforces the body size cap and a read deadline (D6 step 3, S-7).
 func (s *Server) bodyLimit(next http.Handler) http.Handler {
 	max := s.d.Cfg.Server.MaxBodyBytes
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost || r.Method == http.MethodPut {
-			// Content-Length first: an oversized body is refused without reading a byte.
+
 			if r.ContentLength > max {
 				apierror.Write(w, apierror.New(apierror.RequestTooLarge, "request body is too large"))
 				return
 			}
-			// Chunked uploads have no length: cap them while reading.
+
 			r.Body = http.MaxBytesReader(w, r.Body, max)
-			// A tenant that trickles the body cannot hold the connection past this.
-			// The handler clears the deadline once the body is read.
 			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(s.d.Cfg.Server.ReadBodyTimeout))
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-// auth checks the bearer key (D6 step 4). Keys are compared as sha256 hashes
-// with a constant-time compare, over every tenant, so timing does not reveal
-// which tenant or how much of a key matched.
 func (s *Server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key, ok := bearer(r.Header.Get("Authorization"))
