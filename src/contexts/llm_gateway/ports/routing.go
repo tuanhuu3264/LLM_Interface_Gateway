@@ -33,8 +33,9 @@ type Router interface {
 	// Report feeds the result of a request back into the routing score.
 	Report(backend string, outcome Outcome)
 	// Models lists the models that currently have at least one healthy backend
-	// (backs GET /v1/models, AC-39). Not in the T-02 method list; added because
-	// /v1/models needs it. Owner to confirm when approving the interfaces.
+	// (backs GET /v1/models, AC-39). Added beyond the T-02 method list because
+	// /v1/models needs it; approved by the owner on 2026-12-01. It must not
+	// change breaker state (the owner router uses Breaker.Healthy, not Allow).
 	Models() []string
 }
 

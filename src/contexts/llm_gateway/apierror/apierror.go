@@ -12,7 +12,19 @@ import (
 // Code is the machine readable error.code of a response.
 type Code string
 
-// Error codes of BR-17 (reconstructed from IO-1..IO-5 of biz-tech-bridge).
+// Error codes of BR-17, reviewed and approved by the owner on 2026-12-01.
+//
+// Beyond the BR-17 text, the owner also approved:
+//   - overloaded and ledger_unavailable carry a fixed Retry-After of 1 s;
+//     upstream_unavailable takes it from server.upstream_retry_after (PC-3).
+//   - three extra codes: context_length_exceeded (400, a backend 400 passed
+//     through), internal_error (500, safety net) and stream_interrupted (sent
+//     as an SSE event mid-stream; the 502 in the table is nominal).
+//   - error.type values in OpenAI style; SDKs pick the exception class from
+//     the HTTP status, not from type.
+//
+// Still to come (M2/M3): remaining_tokens in the quota_reservation_exceeded
+// body and the x-quota-* headers on successful responses.
 const (
 	InvalidAPIKey            Code = "invalid_api_key"
 	SubscriptionExpired      Code = "subscription_expired"

@@ -21,12 +21,12 @@ import (
 // Face revision, verify its sha256 (security S-10) and cache it outside the
 // repository, in the user cache directory.
 //
-// Both values below were read from Hugging Face (Qwen/Qwen2.5-0.5B-Instruct,
-// the model API for the commit id and the downloaded tokenizer.json for its
-// sha256) on 2026-11-28 by the dev agent. TODO(owner): verify them at review,
-// for example `git ls-remote https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct HEAD`
-// and `sha256sum tokenizer.json`. While either is empty the tests that need the
-// tokenizer skip and no network access happens.
+// Both values below were read from Hugging Face (Qwen/Qwen2.5-0.5B-Instruct) on
+// 2026-11-28 by the dev agent and verified by the owner on 2026-12-01: the file
+// downloaded from this revision hashes to tokSHA256 (certutil -hashfile ...
+// SHA256). To move to a newer revision, change both values together. While
+// either is empty the tests that need the tokenizer skip and no network access
+// happens.
 const (
 	tokRevision = "7ae557604adf67be50417f59c2c2f167def9a775"
 	tokSHA256   = "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539"
