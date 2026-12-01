@@ -1,6 +1,6 @@
 # ADR 0001: Circuit breaker per backend
 
-- Status: proposed
+- Status: accepted (owner, 2026-12-01)
 - Date: 2026-12-01
 - Author: Tuấn
 
@@ -111,8 +111,10 @@ registration (unit tests that do not care about metrics).
 
 The plan (T-08 scope) names option B. M1 ships option A because the acceptance
 criteria in M1 (AC-6, AC-7) are about dead backends, where A is faster and
-simpler. **This is a deviation from the plan and needs the owner's confirmation
-when this ADR is accepted.** The upgrade path to B keeps the port and the
+simpler. **This deviation from the plan was accepted by the owner on
+2026-12-01 for M1.** Move to option B when the dashboard shows a backend with a
+high failure ratio whose circuit stays closed (partial failure), or at the
+latest when a re-plan touches the breaker. The upgrade path to B keeps the port and the
 metrics unchanged: replace the `failures` counter with a time-bucketed window
 and trip on `failures / total >= ratio && total >= minRequests`.
 
@@ -158,13 +160,15 @@ state is enough. Redis stays where shared state is required: the rate limiter
 - Flapping (open, close, open): a threshold too low or an `OpenFor` too short.
   Seen as a rising `circuit_opened_total`.
 
-**Still to do before T-08 is done** (from the plan's `done_when`)
+**State of the plan's `done_when` for T-08** (2026-12-01)
 
-- Wire into the router (T-07) and pass AC-6 and AC-7 end to end.
-- `go test -race` (needs a C compiler on this machine, or CI).
-- Benchmark `Allow` < 1 µs without lock contention (quality gate).
-- Config keys `breaker.enabled`, `breaker.fail_threshold`, `breaker.open_for`,
-  `breaker.max_probes`.
+- Done: wired into the router (T-07, ADR 0002); AC-6 and AC-7 pass end to end
+  through HTTP with two mock backends (`app/router_test.go`).
+- Done: `Allow` benchmark about 30–120 ns, about 330 ns with 24 goroutines
+  (quality gate < 1 µs).
+- Done: config keys `breaker.enabled`, `breaker.fail_threshold`,
+  `breaker.open_for`, `breaker.max_probes`.
+- Open: `go test -race` runs only in CI (no C compiler on the dev machine).
 
 **Rollback**
 

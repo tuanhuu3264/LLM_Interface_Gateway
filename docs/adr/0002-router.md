@@ -1,6 +1,6 @@
 # ADR 0002: Router: backend selection, retry before first byte, fast 503
 
-- Status: proposed
+- Status: accepted (owner, 2026-12-01)
 - Date: 2026-12-01
 - Author: Tuấn
 
