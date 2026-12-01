@@ -14,13 +14,16 @@ import (
 	"os"
 	"sync/atomic"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"go.opentelemetry.io/otel/trace"
 
 	"llm-inference-gateway/src/contexts/llm_gateway/config"
 	"llm-inference-gateway/src/contexts/llm_gateway/internal/admission"
+	"llm-inference-gateway/src/contexts/llm_gateway/internal/breaker"
 	"llm-inference-gateway/src/contexts/llm_gateway/internal/httpapi"
 	"llm-inference-gateway/src/contexts/llm_gateway/internal/obs"
 	"llm-inference-gateway/src/contexts/llm_gateway/internal/platform"
+	"llm-inference-gateway/src/contexts/llm_gateway/internal/router"
 	"llm-inference-gateway/src/contexts/llm_gateway/internal/singlebackend"
 	"llm-inference-gateway/src/contexts/llm_gateway/internal/tokenize"
 	"llm-inference-gateway/src/contexts/llm_gateway/internal/upstream"
@@ -47,7 +50,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*App, er
 	}
 	metrics := obs.NewMetrics()
 
-	router, err := buildRouter(cfg, tp)
+	router, err := buildRouter(cfg, tp, metrics.Registry)
 	if err != nil {
 		_ = tpStop(ctx)
 		return nil, err
@@ -90,12 +93,12 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*App, er
 	return a, nil
 }
 
-// buildRouter wires the M1 single-backend placeholder router. The owner's
-// router replaces it in T-07 (config features.router_impl = owner).
-func buildRouter(cfg *config.Config, tp trace.TracerProvider) (ports.Router, error) {
-	if cfg.Features.Router != "single" {
-		return nil, fmt.Errorf("features.router_impl %q is not available yet: the owner's router (T-07) is not written; use \"single\"", cfg.Features.Router)
-	}
+// buildRouter wires the router chosen by features.router_impl:
+//   - owner: the T-07 router over every backend of each model, guarded by the
+//     T-08 circuit breaker (breaker.enabled, default true). Their metrics are
+//     registered on reg, the registry served at /metrics.
+//   - single: the M1 placeholder (first backend only, no health tracking).
+func buildRouter(cfg *config.Config, tp trace.TracerProvider, reg prometheus.Registerer) (ports.Router, error) {
 	upstreamModel := map[string]string{}
 	for _, m := range cfg.Models {
 		upstreamModel[m.Name] = m.UpstreamName
@@ -111,6 +114,27 @@ func buildRouter(cfg *config.Config, tp trace.TracerProvider) (ports.Router, err
 			WrapTransport: func(rt http.RoundTripper) http.RoundTripper { return obs.WrapTransport(rt, tp) },
 		})
 	}
+	if cfg.Features.Router == "owner" {
+		clock := platform.SystemClock{}
+		pools := map[string][]ports.Backend{}
+		for _, m := range cfg.Models {
+			for _, name := range m.Backends {
+				pools[m.Name] = append(pools[m.Name], backends[name])
+			}
+		}
+		rc := router.Config{Pools: pools, Clock: clock, Registerer: reg}
+		// Assign only when enabled: a nil *breaker.Breaker stored in the
+		// interface would not be nil and would panic instead of allowing all.
+		if cfg.Breaker.IsEnabled() {
+			rc.Breaker = breaker.New(breaker.BreakerConfig{
+				Clock: clock, OpenFor: cfg.Breaker.OpenFor,
+				MaxProbes: cfg.Breaker.MaxProbes, FailThreshold: cfg.Breaker.FailThreshold,
+				Registerer: reg,
+			})
+		}
+		return router.New(rc), nil
+	}
+
 	byModel := map[string]ports.Backend{}
 	for _, m := range cfg.Models {
 		// PLACEHOLDER: only the first backend of each model is used.

@@ -29,6 +29,23 @@ func TestDefaults(t *testing.T) {
 	if HashKey("sk-demo-123") != c.Tenants[0].KeySHA256 {
 		t.Fatal("HashKey does not match the example hash")
 	}
+	b := c.Breaker
+	if !b.IsEnabled() || b.FailThreshold != 5 || b.OpenFor.Seconds() != 10 || b.MaxProbes != 1 {
+		t.Fatalf("bad breaker defaults (want enabled, 5, 10s, 1): %+v enabled=%v", b, b.IsEnabled())
+	}
+	if c.Features.Router != "single" {
+		t.Fatalf("features.router_impl default = %q, want single", c.Features.Router)
+	}
+}
+
+func TestBreakerCanBeDisabled(t *testing.T) {
+	c, err := Parse([]byte(valid + "\nbreaker: {enabled: false}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Breaker.IsEnabled() {
+		t.Fatal("breaker.enabled=false was not honoured")
+	}
 }
 
 func TestValidateErrors(t *testing.T) {
@@ -38,6 +55,8 @@ func TestValidateErrors(t *testing.T) {
 		"same listener":    valid + "\nserver: {listen_addr: ':1', ops_addr: ':1'}\n",
 		"limiter not noop": valid + "\nfeatures: {limiter_impl: redis}\n",
 		"unknown field":    valid + "\nbogus: 1\n",
+		"unknown router":   valid + "\nfeatures: {router_impl: magic}\n",
+		"bad breaker":      valid + "\nbreaker: {fail_threshold: -1}\n",
 	}
 	for name, y := range cases {
 		if _, err := Parse([]byte(y)); err == nil {

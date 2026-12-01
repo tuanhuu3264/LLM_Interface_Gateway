@@ -15,25 +15,16 @@ import (
 	"llm-inference-gateway/src/contexts/llm_gateway/ports"
 )
 
-// maxAttempts is one try plus one retry on another backend (T-07 decides which
-// backend; the retry is allowed only before the first byte reached the client).
 const maxAttempts = 2
 
-// chat handles POST /v1/chat/completions (D6 steps 5 onwards).
 func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	ri := info(r.Context())
 	cfg := s.d.Cfg
 
-	// Read the body (already capped by bodyLimit).
 	body, err := io.ReadAll(r.Body)
 	if err == nil {
-		// Clear the read deadline: left set, it would make the server's
-		// disconnect detection fire in the middle of a long stream.
 		_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
 	}
-	// On error the deadline stays as it is: net/http drains the unread body
-	// before it sends the error response, and that drain must also be bounded
-	// or a stalled client would hold the request open.
 	if err != nil {
 		switch {
 		case isBodyTooLarge(err):
@@ -46,7 +37,6 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Parse and validate (D6), then look the model up.
 	req, aerr := parseChat(body, func(model string) int {
 		if m, ok := cfg.ModelByName(model); ok {
 			return m.DefaultMaxTokens
@@ -71,7 +61,6 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Hook points for M2 (limiter) and M3 (start record). Both are noop in M1.
 	if err := s.d.Limiter.CheckRequest(r.Context(), ri.tenant); err != nil {
 		apierror.Write(w, &apierror.Error{Code: apierror.RateLimitExceeded, Message: "rate limit exceeded", RetryAfter: time.Second})
 		return
@@ -113,7 +102,6 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// writeUpstreamError maps a backend failure to the client response.
 func (s *Server) writeUpstreamError(w http.ResponseWriter, err error) {
 	if ue, ok := ports.AsUpstream(err); ok && ue.Kind == ports.KindClient {
 		apierror.WritePassthrough(w, ue.Status, ue.Body)
@@ -153,8 +141,6 @@ func (s *Server) nonStream(w http.ResponseWriter, r *http.Request, ri *reqInfo, 
 	s.writeUpstreamError(w, lastErr)
 }
 
-// countable returns err only when it should count against the backend's health
-// (a 4xx the client caused does not).
 func countable(err error) error {
 	if ue, ok := ports.AsUpstream(err); ok && ue.Kind == ports.KindClient {
 		return nil
@@ -166,7 +152,6 @@ func (s *Server) writeChatResponse(w http.ResponseWriter, ri *reqInfo, req ports
 	usage, known := s.finalUsage(req, resp.Usage, completionTextOf(resp.Body))
 	out := resp.Body
 	if resp.Usage == nil && known {
-		// The backend sent no usage: add the gateway's own count to the body.
 		var m map[string]json.RawMessage
 		if json.Unmarshal(resp.Body, &m) == nil {
 			m["usage"], _ = json.Marshal(usage)
@@ -210,22 +195,23 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, ri *reqInfo, req
 			continue
 		}
 
+		var ttfb time.Duration
 		res := sse.Relay(ctx, w, st, sse.Options{
 			KeepaliveInterval: cfg.Stream.KeepaliveInterval,
 			WriteTimeout:      cfg.Stream.WriteTimeout,
 			ClientWantsUsage:  req.ClientWantsUsage,
 			CollectText:       true,
-			OnFirstEvent:      func() { s.d.Metrics.UpstreamTTFT.Observe(time.Since(start).Seconds()) },
-			OnKeepalive:       s.d.Metrics.KeepaliveSent.Inc,
-			// The usage event is recorded before [DONE] is sent (M3 writes the
-			// outbox here). Interrupted streams are billed for what was generated.
+			OnFirstEvent: func() {
+				ttfb = time.Since(start)
+				s.d.Metrics.UpstreamTTFT.Observe(ttfb.Seconds())
+			},
+			OnKeepalive: s.d.Metrics.KeepaliveSent.Inc,
 			OnComplete: func(res sse.Result) error {
 				usage, _ := s.finalUsage(req, res.Usage, res.Text)
 				return s.d.Store.CompleteWithOutbox(context.Background(), ri.id, s.usageEvent(ri, usage, res.Interrupted || res.ClientGone))
 			},
 		})
 		if res.BeforeFirstByte {
-			// Nothing reached the client yet, so a retry or a plain HTTP error is still possible.
 			s.d.Router.Report(b.Name(), ports.Outcome{Err: countable(res.Err), Latency: time.Since(start)})
 			lastErr = res.Err
 			if ue, ok := ports.AsUpstream(res.Err); ok && ue.Kind != ports.KindUnavailable && ue.Kind != ports.KindMidStream {
@@ -237,7 +223,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, ri *reqInfo, req
 			exclude = append(exclude, b.Name())
 			continue
 		}
-		s.d.Router.Report(b.Name(), ports.Outcome{Latency: time.Since(start)})
+		s.d.Router.Report(b.Name(), ports.Outcome{Latency: ttfb})
 		if res.Interrupted && !res.ClientGone {
 			s.d.Metrics.StreamInterrupted.Inc()
 		}
@@ -247,8 +233,6 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, ri *reqInfo, req
 	s.writeUpstreamError(w, lastErr)
 }
 
-// finalUsage returns the backend's usage when it sent one, else the gateway's
-// own count (AC-41b). known is false when neither is available.
 func (s *Server) finalUsage(req ports.ChatRequest, reported *ports.Usage, completion string) (ports.Usage, bool) {
 	if reported != nil {
 		return *reported, true
@@ -271,7 +255,6 @@ func (s *Server) usageEvent(ri *reqInfo, u ports.Usage, interrupted bool) ports.
 	}
 }
 
-// completionTextOf pulls the answer text out of a non-stream body for counting.
 func completionTextOf(body []byte) string {
 	var v struct {
 		Choices []struct {

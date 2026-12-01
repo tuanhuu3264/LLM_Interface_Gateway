@@ -22,6 +22,7 @@ type Config struct {
 	Admission Admission `yaml:"admission"`
 	Stream    Stream    `yaml:"stream"`
 	Upstream  Upstream  `yaml:"upstream"`
+	Breaker   Breaker   `yaml:"breaker"`
 	Usage     Usage     `yaml:"usage"`
 	Otel      Otel      `yaml:"otel"`
 	Metrics   Metrics   `yaml:"metrics"`
@@ -85,6 +86,20 @@ type Upstream struct {
 	IdleConnTimeout    time.Duration `yaml:"idle_conn_timeout"`
 	ResponseTimeout    time.Duration `yaml:"response_timeout"` // time to first byte
 }
+
+// Breaker configures the per-backend circuit breaker used by the owner router
+// (features.router_impl = owner). See docs/adr/0001-circuit-breaker.md.
+type Breaker struct {
+	// Enabled is the switch of T-08 (default true). false makes the router treat
+	// every backend as allowed (rollback). A pointer so "not set" means true.
+	Enabled       *bool         `yaml:"enabled"`
+	FailThreshold int           `yaml:"fail_threshold"` // consecutive failures that open the circuit
+	OpenFor       time.Duration `yaml:"open_for"`       // time open before a probe is allowed
+	MaxProbes     int           `yaml:"max_probes"`     // concurrent probes while half-open
+}
+
+// IsEnabled reports the breaker switch; unset means enabled.
+func (b Breaker) IsEnabled() bool { return b.Enabled == nil || *b.Enabled }
 
 // Usage configures the token fallback.
 type Usage struct {
@@ -159,6 +174,13 @@ func (c *Config) applyDefaults() {
 	setDur(&c.Upstream.ResponseTimeout, 60*time.Second)
 	if c.Upstream.MaxIdlePerHost == 0 {
 		c.Upstream.MaxIdlePerHost = 512
+	}
+	if c.Breaker.FailThreshold == 0 {
+		c.Breaker.FailThreshold = 5
+	}
+	setDur(&c.Breaker.OpenFor, 10*time.Second)
+	if c.Breaker.MaxProbes == 0 {
+		c.Breaker.MaxProbes = 1
 	}
 	setStr(&c.Usage.Fallback, "tokenizer")
 	setStr(&c.Features.Limiter, "noop")
@@ -240,6 +262,14 @@ func (c *Config) Validate() error {
 	}
 	if c.Otel.SamplerRatio < 0 || c.Otel.SamplerRatio > 1 {
 		add("otel.sampler_ratio must be within [0,1]")
+	}
+	if c.Breaker.FailThreshold < 1 || c.Breaker.MaxProbes < 1 || c.Breaker.OpenFor <= 0 {
+		add("breaker.fail_threshold and breaker.max_probes must be >= 1 and breaker.open_for > 0")
+	}
+	switch c.Features.Router {
+	case "single", "owner":
+	default:
+		add("features.router_impl must be single (M1 placeholder) or owner (T-07 router with the breaker)")
 	}
 	if c.Features.Limiter != "noop" {
 		add("features.limiter_impl %q is not available in M1 (only noop)", c.Features.Limiter)

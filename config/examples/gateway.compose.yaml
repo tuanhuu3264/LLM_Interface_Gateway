@@ -12,7 +12,7 @@ backends:
 
 models:
   - name: qwen2.5-0.5b
-    backends: [mock-a, mock-b]   # M1 placeholder router uses only the first
+    backends: [mock-a, mock-b]   # the owner router spreads requests over both
 
 tenants:
   - id: demo
@@ -32,3 +32,13 @@ otel:
 
 metrics:
   enabled: true
+
+# Circuit breaker per backend (T-08, ADR 0001). enabled: false is the rollback.
+breaker:
+  enabled: true
+  fail_threshold: 5
+  open_for: 10s
+  max_probes: 1
+
+features:
+  router_impl: owner   # single = M1 placeholder (first backend only)
