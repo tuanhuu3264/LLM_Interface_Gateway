@@ -77,7 +77,11 @@ var streamBody = strings.Replace(okBody, `"messages"`, `"stream":true,"messages"
 // not, still succeeds on B (retry before the first byte), and A's circuit opens
 // so it stops being tried.
 func TestOwnerRouter_AC6_KilledBackendFailsOver(t *testing.T) {
-	p := startPair(t, mock.Options{TTFT: time.Millisecond, Tokens: 3}, mock.Options{TTFT: time.Millisecond, Tokens: 3}, "")
+	// A is clearly faster, so the router prefers it after the warm-up and keeps
+	// picking it once it dies (failures do not change its EWMA) until the
+	// breaker opens. With equal mocks, B could win the warm-up by chance; A
+	// would then never be tried again and its circuit would never open.
+	p := startPair(t, mock.Options{TTFT: time.Millisecond, Tokens: 3}, mock.Options{TTFT: 20 * time.Millisecond, Tokens: 3}, "")
 	for range 10 {
 		if resp, b := p.chat(t, okBody, nil); resp.StatusCode != 200 {
 			t.Fatalf("warm-up: %d %s", resp.StatusCode, b)
