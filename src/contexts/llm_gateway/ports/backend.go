@@ -2,7 +2,6 @@ package ports
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 )
@@ -13,10 +12,11 @@ type ChatMessage struct {
 	Content string `json:"content"`
 }
 
-// ChatRequest is a validated chat completion request. Raw keeps every field
-// the client sent (temperature, top_p, ...) so unknown parameters pass through
-// to the backend untouched; the upstream adapter rewrites model and
-// stream_options on a copy.
+// ChatRequest is a validated chat completion request. Body is the client's
+// JSON object exactly as received, so parameters the gateway does not know
+// (temperature, top_p, tools, ...) reach the backend untouched; the upstream
+// adapter rewrites only the fields the gateway decides (model, stream,
+// max_tokens, stream_options) in a single pass over these bytes.
 type ChatRequest struct {
 	Model     string
 	Messages  []ChatMessage
@@ -26,7 +26,9 @@ type ChatRequest struct {
 	// The gateway always asks the backend for usage, but only forwards the usage
 	// chunk to clients that asked for it (PC-4).
 	ClientWantsUsage bool
-	Raw              map[string]json.RawMessage
+	// Body is the original request body (a JSON object). Read-only: it is
+	// shared with the HTTP layer and may be sent to several backends on retry.
+	Body []byte
 }
 
 // Usage is the token accounting of one request.

@@ -82,22 +82,35 @@ func (b *Backend) Name() string { return b.opt.Name }
 
 // buildRequest creates the upstream request from an allowlist of headers.
 func (b *Backend) buildRequest(ctx context.Context, req ports.ChatRequest) (*http.Request, error) {
-	raw := make(map[string]json.RawMessage, len(req.Raw)+2)
-	for k, v := range req.Raw {
-		raw[k] = v
-	}
 	model := req.Model
 	if m, ok := b.opt.UpstreamModel[req.Model]; ok && m != "" {
 		model = m
 	}
-	raw["model"], _ = json.Marshal(model)
-	raw["stream"] = json.RawMessage(strconv.FormatBool(req.Stream))
+	modelJSON, err := json.Marshal(model)
+	if err != nil {
+		return nil, err
+	}
+	// The fields the gateway decides; everything else in the client's body is
+	// copied byte for byte (see rewriteTopLevel).
+	set := []member{
+		{"model", modelJSON},
+		{"stream", []byte(strconv.FormatBool(req.Stream))},
+	}
+	if req.MaxTokens > 0 {
+		// The value the gateway validated or defaulted (and, from M2, reserves
+		// quota for), so the backend never generates more than that.
+		set = append(set, member{"max_tokens", strconv.AppendInt(nil, int64(req.MaxTokens), 10)})
+	}
 	if req.Stream && b.opt.InjectIncludeUsage {
 		// The gateway always wants the usage chunk (billing must not depend on
 		// what the client asked); it strips it again for clients that did not ask.
-		raw["stream_options"] = json.RawMessage(`{"include_usage":true}`)
+		set = append(set, member{"stream_options", []byte(`{"include_usage":true}`)})
 	}
-	body, err := json.Marshal(raw)
+	src := req.Body
+	if len(src) == 0 {
+		src = []byte("{}")
+	}
+	body, err := rewriteTopLevel(src, set)
 	if err != nil {
 		return nil, err
 	}

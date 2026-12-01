@@ -3,8 +3,10 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"llm-inference-gateway/src/contexts/llm_gateway/apierror"
 	"llm-inference-gateway/src/contexts/llm_gateway/ports"
@@ -12,59 +14,75 @@ import (
 
 var validRoles = map[string]bool{"system": true, "user": true, "assistant": true, "tool": true, "developer": true}
 
-// parseChat decodes and validates a chat completion body. Errors name the
-// offending field in Param so the client knows what to fix (AC-38).
+type chatBody struct {
+	Model         jsonString      `json:"model"`
+	Messages      *[]chatMessage  `json:"messages"`
+	Stream        jsonBool        `json:"stream"`
+	MaxTokens     jsonInt         `json:"max_tokens"`
+	StreamOptions json.RawMessage `json:"stream_options"`
+}
+
+type chatMessage struct {
+	Role    jsonString     `json:"role"`
+	Content messageContent `json:"content"`
+}
+
 func parseChat(body []byte, defaultMaxTokens func(model string) int) (ports.ChatRequest, *apierror.Error) {
 	var req ports.ChatRequest
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(body, &raw); err != nil || raw == nil {
+	if i := bytes.IndexFunc(body, notSpace); i < 0 || body[i] != '{' {
 		return req, apierror.Invalid("", "request body must be a JSON object")
 	}
-	req.Raw = raw
+	var b chatBody
+	var typeErr *json.UnmarshalTypeError
+	if err := json.Unmarshal(body, &b); err != nil {
+		if !errors.As(err, &typeErr) || !strings.HasPrefix(typeErr.Field, "messages") {
+			return req, apierror.Invalid("", "request body must be a JSON object")
+		}
+	}
+	req.Body = body
 
-	if err := json.Unmarshal(raw["model"], &req.Model); err != nil || req.Model == "" {
+	if b.Model.bad || b.Model.s == "" {
 		return req, apierror.Invalid("model", "model is required and must be a non-empty string")
 	}
+	req.Model = b.Model.s
 
-	rawMsgs, ok := raw["messages"]
-	if !ok {
-		return req, apierror.Invalid("messages", "messages is required")
-	}
-	var msgs []struct {
-		Role    string          `json:"role"`
-		Content json.RawMessage `json:"content"`
-	}
-	if err := json.Unmarshal(rawMsgs, &msgs); err != nil {
+	if typeErr != nil {
 		return req, apierror.Invalid("messages", "messages must be an array of {role, content}")
 	}
+	if b.Messages == nil {
+		return req, apierror.Invalid("messages", "messages is required")
+	}
+	msgs := *b.Messages
 	if len(msgs) == 0 {
 		return req, apierror.Invalid("messages", "messages must not be empty")
 	}
+	req.Messages = make([]ports.ChatMessage, 0, len(msgs))
 	for i, m := range msgs {
-		if !validRoles[m.Role] {
+		if m.Role.bad || !validRoles[m.Role.s] {
 			return req, apierror.Invalid(fmt.Sprintf("messages[%d].role", i), "role must be system, user, assistant, tool or developer")
 		}
-		text, err := contentText(m.Content)
-		if err != nil {
-			return req, apierror.Invalid(fmt.Sprintf("messages[%d].content", i), err.Error())
+		if !m.Content.set || m.Content.bad {
+			return req, apierror.Invalid(fmt.Sprintf("messages[%d].content", i), "content must be a string or an array of text parts")
 		}
-		req.Messages = append(req.Messages, ports.ChatMessage{Role: m.Role, Content: text})
+		req.Messages = append(req.Messages, ports.ChatMessage{Role: m.Role.s, Content: m.Content.text})
 	}
 
-	if v, ok := raw["stream"]; ok {
-		if err := json.Unmarshal(v, &req.Stream); err != nil {
-			return req, apierror.Invalid("stream", "stream must be a boolean")
-		}
+	if b.Stream.bad {
+		return req, apierror.Invalid("stream", "stream must be a boolean")
 	}
-	if v, ok := raw["max_tokens"]; ok {
-		if err := json.Unmarshal(v, &req.MaxTokens); err != nil || req.MaxTokens <= 0 {
+	req.Stream = b.Stream.v
+
+	if b.MaxTokens.set {
+		if b.MaxTokens.bad || b.MaxTokens.v <= 0 {
 			return req, apierror.Invalid("max_tokens", "max_tokens must be a positive integer")
 		}
-	} else if d := defaultMaxTokens(req.Model); d > 0 {
-		req.MaxTokens = d
-		raw["max_tokens"] = json.RawMessage(fmt.Sprint(d))
+		req.MaxTokens = b.MaxTokens.v
+	} else {
+		// The upstream adapter writes this default into the body it sends.
+		req.MaxTokens = defaultMaxTokens(req.Model)
 	}
-	if v, ok := raw["stream_options"]; ok && !bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
+
+	if v := b.StreamOptions; v != nil && !bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
 		var so struct {
 			IncludeUsage bool `json:"include_usage"`
 		}
@@ -76,23 +94,92 @@ func parseChat(body []byte, defaultMaxTokens func(model string) int) (ports.Chat
 	return req, nil
 }
 
-// contentText accepts a string or an array of {type:"text", text} parts and
-// returns the text (used only for token counting).
-func contentText(raw json.RawMessage) (string, error) {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s, nil
+func notSpace(r rune) bool { return r != ' ' && r != '\t' && r != '\n' && r != '\r' }
+
+func isNull(b []byte) bool { return string(b) == "null" }
+
+type jsonString struct {
+	s   string
+	bad bool
+}
+
+func (j *jsonString) UnmarshalJSON(b []byte) error {
+	switch {
+	case isNull(b):
+	case len(b) > 0 && b[0] == '"':
+		j.s, j.bad = unquote(b)
+	default:
+		j.bad = true
 	}
-	var parts []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
+	return nil
+}
+
+type jsonBool struct {
+	v   bool
+	bad bool
+}
+
+func (j *jsonBool) UnmarshalJSON(b []byte) error {
+	switch string(b) {
+	case "true":
+		j.v = true
+	case "false", "null":
+	default:
+		j.bad = true
 	}
-	if json.Unmarshal(raw, &parts) == nil && len(parts) > 0 {
+	return nil
+}
+
+type jsonInt struct {
+	v        int
+	set, bad bool
+}
+
+func (j *jsonInt) UnmarshalJSON(b []byte) error {
+	j.set = true
+	if isNull(b) || json.Unmarshal(b, &j.v) != nil {
+		j.bad = true
+	}
+	return nil
+}
+
+type messageContent struct {
+	text     string
+	set, bad bool
+}
+
+func (c *messageContent) UnmarshalJSON(b []byte) error {
+	c.set = true
+	switch {
+	case isNull(b):
+	case len(b) > 0 && b[0] == '"':
+		c.text, c.bad = unquote(b)
+	case len(b) > 0 && b[0] == '[':
+		var parts []struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(b, &parts) != nil || len(parts) == 0 {
+			c.bad = true
+			return nil
+		}
 		var sb strings.Builder
 		for _, p := range parts {
 			sb.WriteString(p.Text)
 		}
-		return sb.String(), nil
+		c.text = sb.String()
+	default:
+		c.bad = true
 	}
-	return "", fmt.Errorf("content must be a string or an array of text parts")
+	return nil
+}
+
+func unquote(b []byte) (s string, bad bool) {
+	inner := b[1 : len(b)-1]
+	if bytes.IndexByte(inner, '\\') < 0 && utf8.Valid(inner) {
+		return string(inner), false
+	}
+	if err := json.Unmarshal(b, &s); err != nil {
+		return "", true
+	}
+	return s, false
 }

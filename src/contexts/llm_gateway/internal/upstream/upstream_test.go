@@ -32,12 +32,8 @@ func newBackend(t *testing.T, m *mock.Server, apiKey string) *Backend {
 }
 
 func req(stream bool) ports.ChatRequest {
-	raw := map[string]json.RawMessage{
-		"model":       json.RawMessage(`"public"`),
-		"messages":    json.RawMessage(`[{"role":"user","content":"hi"}]`),
-		"temperature": json.RawMessage(`0.2`),
-	}
-	return ports.ChatRequest{Model: "public", Stream: stream, Raw: raw}
+	body := []byte(`{"model":"public","messages":[{"role":"user","content":"hi"}],"temperature":0.2}`)
+	return ports.ChatRequest{Model: "public", Stream: stream, Body: body}
 }
 
 // TestBackendNeverReceivesTenantCredentials is the S-5 test: the mock records
