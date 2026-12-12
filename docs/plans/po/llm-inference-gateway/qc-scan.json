@@ -1,0 +1,1212 @@
+{
+  "meta": {
+    "step": "qc-scan",
+    "slug": "llm-inference-gateway",
+    "mode": "full",
+    "mode_reason": "Kế thừa po-decision (full).",
+    "version": 1,
+    "created_at": "2026-12-13",
+    "updated_at": "2026-12-13",
+    "status": "READY_WITH_QUESTIONS",
+    "inputs": [
+      {
+        "path": "docs/plans/po/llm-inference-gateway/po-decision.json",
+        "sha": "9d136d254dd4f6197b3e19f9815bd91c0212b76f"
+      },
+      {
+        "path": "docs/plans/po/llm-inference-gateway/tester-scan.json",
+        "sha": "f5378b2418dabeb6bd0adbea79794b8533a0d32a"
+      },
+      {
+        "path": "docs/plans/po/llm-inference-gateway/biz-tech-bridge.json",
+        "sha": "886f6ec6df61ffc8ce815874959107071efebe88"
+      },
+      {
+        "path": "docs/plans/po/llm-inference-gateway/tl-decision.json",
+        "sha": "32bc81695ba809a1ba105b760ebf6666d1b1b38d"
+      },
+      {
+        "path": "docs/plans/po/llm-inference-gateway/plan-approval.json",
+        "sha": "da826843c5f487fb9518a6895ae3807606554312"
+      }
+    ],
+    "validated": "tool"
+  },
+  "gate_check": {
+    "approval_file": "docs/plans/po/llm-inference-gateway/plan-approval.json",
+    "passed": true,
+    "note": "approved_with_changes, commit b1183ac, hash khớp"
+  },
+  "tools": [
+    {
+      "tool": "Go test (net/http + RESP tối giản), build tag m2",
+      "for": "Kiểm hộp đen API gateway, Redis ACL, Sentinel, chế độ suy giảm",
+      "reason": "Sản phẩm là API gateway không có UI nên không có chỗ cho Playwright; repo đã dùng go test với tag integration (tests/integration); không thêm phụ thuộc",
+      "run_cost": "0 token; vài phút CPU, khoảng 15 phút tổng cho các ca timing",
+      "existing_in_repo": true
+    },
+    {
+      "tool": "docker compose (stop/kill/start dịch vụ Redis)",
+      "for": "Ca chaos TC-P1-005, TC-P1-006",
+      "reason": "Mô phỏng mất Redis và failover, chỉ bật/tắt container, không chạm dữ liệu",
+      "run_cost": "0 token",
+      "existing_in_repo": true
+    }
+  ],
+  "environment": {
+    "fe_url": "không có (gateway API, không có FE)",
+    "api_url": "M2_GATEWAY_URLS (3 replica trong profile ha, compose trên laptop)",
+    "accounts": [
+      "tenant RATE10: M2_KEY_RATE10",
+      "tenant RATE30: M2_KEY_RATE30",
+      "tenant FAILOVER: M2_KEY_FAILOVER",
+      "tenant NOISY/CALM: M2_KEY_NOISY, M2_KEY_CALM",
+      "tenant gói hết hạn: M2_KEY_EXPIRED",
+      "tenant quota: M2_KEY_QUOTA_A, M2_KEY_QUOTA_B, M2_KEY_QUOTA_C, M2_KEY_QUOTA_D, M2_KEY_QUOTA_E, M2_KEY_QUOTA_F",
+      "Redis gateway ACL: M2_REDIS_USER, M2_REDIS_PASS",
+      "Sentinel: M2_SENTINEL_USER, M2_SENTINEL_PASS"
+    ],
+    "is_production": false
+  },
+  "dependency_matrix": [
+    {
+      "uc": "UC-3",
+      "needs": [
+        {
+          "uc": "UC-1",
+          "entity": "API key hợp lệ của tenant (xác thực qua gateway)"
+        }
+      ]
+    },
+    {
+      "uc": "UC-1",
+      "needs": []
+    }
+  ],
+  "chains": [
+    {
+      "id": "rate",
+      "order": [
+        "TC-P1-001"
+      ]
+    },
+    {
+      "id": "quota",
+      "order": [
+        "TC-P1-002",
+        "TC-P1-003"
+      ]
+    }
+  ],
+  "parallel_clusters": [
+    [
+      "TC-P1-001",
+      "TC-P1-002",
+      "TC-P1-003",
+      "TC-P2-001",
+      "TC-P2-002",
+      "TC-P2-003",
+      "TC-P2-004",
+      "TC-P3-001",
+      "TC-P4-001",
+      "TC-P4-002"
+    ]
+  ],
+  "data_matrix": [
+    {
+      "entity": "Tenant + API key + gói (rate10, rate30, failover, noisy, calm, expired, quota A..F)",
+      "created_by": {
+        "by": "môi trường test (tệp cấu hình tenants, T-28)",
+        "via": "BLOCKED"
+      },
+      "used_by": [
+        {
+          "uc": "UC-1",
+          "access": "R"
+        },
+        {
+          "uc": "UC-3",
+          "access": "R"
+        }
+      ],
+      "decision": "FRESH_PER_UC",
+      "reason": "Tenant là cấu hình tĩnh (D23), test không tạo được ở runtime; mỗi test có tenant riêng để không dùng chung trạng thái",
+      "risk": "Tenant chưa tồn tại tới khi T-28/T-30 xong; tên biến phải khớp",
+      "parallel_safe": true,
+      "cleanup": "không cần (cấu hình môi trường)",
+      "conflicts": []
+    },
+    {
+      "entity": "Số token đã dùng trong kỳ của tenant quota (Redis)",
+      "created_by": {
+        "by": "chính test, bằng request chat thật (primeTo)",
+        "via": "API"
+      },
+      "used_by": [
+        {
+          "uc": "UC-3",
+          "access": "W"
+        }
+      ],
+      "decision": "FRESH_PER_UC",
+      "reason": "Mỗi test ghi vào used nên mỗi test một tenant riêng; không seed Redis",
+      "risk": "Trạng thái tồn tại hết kỳ nên chạy lại cần reset Redis (xoá volume Redis, thao tác hạ tầng, không phải seed)",
+      "parallel_safe": true,
+      "cleanup": "E-2/E-4 yêu cầu Redis sạch trước khi chạy lại",
+      "conflicts": [
+        "TC-P1-002 và TC-P2-003 cùng cần trạng thái 105% T: tách tenant A và C để không ghi đè nhau"
+      ]
+    },
+    {
+      "entity": "Bucket rate limit của tenant (Redis)",
+      "created_by": {
+        "by": "chính test, bằng request",
+        "via": "API"
+      },
+      "used_by": [
+        {
+          "uc": "UC-3",
+          "access": "W"
+        }
+      ],
+      "decision": "FRESH_PER_UC",
+      "reason": "Mỗi test rate dùng tenant riêng (RATE10, RATE30, FAILOVER, NOISY/CALM)",
+      "risk": "Chạy lại ngay: bucket chưa đầy nên số chấp nhận thấp hơn (vẫn ≤ trần)",
+      "parallel_safe": true,
+      "cleanup": "tự hồi theo thời gian"
+    },
+    {
+      "entity": "Trạng thái dịch vụ Redis (chạy/dừng)",
+      "created_by": {
+        "by": "TC-P1-005, TC-P1-006",
+        "via": "API"
+      },
+      "used_by": [
+        {
+          "uc": "UC-3",
+          "access": "W"
+        }
+      ],
+      "decision": "SERIAL_CHAIN",
+      "reason": "Chaos làm mất Redis của mọi tenant nên phải chạy tuần tự và sau các test cần Redis khoẻ (E-3 sau E-2)",
+      "risk": "Redis không tự bật lại nếu test chết giữa chừng; cleanup có start lại",
+      "parallel_safe": false,
+      "cleanup": "docker compose start các dịch vụ Redis"
+    }
+  ],
+  "prep": [
+    {
+      "id": "PREP-1",
+      "purpose": "Đưa tenant quota về 105% T (hoặc 102%) bằng request thật",
+      "account": "tenant quota tương ứng",
+      "steps": [
+        "Gửi request max_tokens=1 liên tục tới khi x-quota-used-tokens + token request đạt mục tiêu",
+        "Dừng và báo nếu gặp 429 sớm"
+      ],
+      "success_check": "Tổng used ước tính ≥ mục tiêu, mọi request là 200",
+      "outputs": [
+        "used ước tính"
+      ],
+      "storage": "trong bộ nhớ test (hàm primeTo), không ghi tệp",
+      "cleanup": "không (trạng thái hết theo kỳ; reset Redis khi cần)",
+      "est_time": "< 10 s với T=10000"
+    }
+  ],
+  "test_cases": [
+    {
+      "id": "TC-P1-001",
+      "name": "Tenant 10 rps vượt 20 rps qua 3 replica: chấp nhận ≤ 10×60×1,01+10, còn lại 429 rate_limit_exceeded",
+      "priority": "P1",
+      "category": "ux",
+      "priority_reason": "Hành trình chính UC-3: tenant chạm rate limit và biết thử lại khi nào.",
+      "trace": [
+        "AC-9",
+        "UC-3",
+        "BR-17",
+        "D18"
+      ],
+      "role": "Tenant dev (SDK)",
+      "prep": [
+        "Tenant RATE10 cấu hình sẵn trong profile ha (môi trường)",
+        "3 replica gateway chạy"
+      ],
+      "steps": [
+        "Gửi 20 request/s trong 60 s, mỗi request chọn ngẫu nhiên một replica",
+        "Đếm 200 và 429"
+      ],
+      "expected": [
+        "Số 200 trong 1..floor(10×60×1,01)+10",
+        "Mọi lần bị từ chối là 429 code rate_limit_exceeded, Retry-After là số nguyên > 0",
+        "Không lỗi truyền tải"
+      ],
+      "tool": "Go test (net/http, build tag m2)",
+      "tags": [
+        "@P1",
+        "@ux",
+        "@chain:rate"
+      ],
+      "file": "tests/m2/p1_ux_test.go",
+      "evidence_mode": "STANDARD",
+      "est_time": "~70 s",
+      "status": "READY",
+      "confidence": {
+        "score": 72,
+        "reason": "AC rõ, mã lỗi có trong apierror; còn phụ thuộc tenant do môi trường dựng."
+      },
+      "executor_task": "E-2"
+    },
+    {
+      "id": "TC-P1-002",
+      "name": "Giữ chỗ vượt phần còn lại bị 429 quota_reservation_exceeded trước backend, request nhỏ hơn được phục vụ",
+      "priority": "P1",
+      "category": "ux",
+      "priority_reason": "Hành trình UC-3: gặp giới hạn quota và tự sửa bằng cách giảm max_tokens.",
+      "trace": [
+        "AC-10",
+        "D19",
+        "D20",
+        "BR-11"
+      ],
+      "role": "Tenant dev (SDK)",
+      "prep": [
+        "Tenant QUOTA_A (plan T = M2_QUOTA_T), dùng 105% T bằng request thật (primeTo)"
+      ],
+      "steps": [
+        "Gửi request max_tokens = T",
+        "Đọc số request của mock trước/sau",
+        "Gửi lại với max_tokens = remaining_tokens/2"
+      ],
+      "expected": [
+        "429 quota_reservation_exceeded, body có remaining_tokens > 0, message nêu max_tokens",
+        "Mock không nhận thêm request",
+        "Request nhỏ hơn trả 200"
+      ],
+      "tool": "Go test (net/http, build tag m2)",
+      "tags": [
+        "@P1",
+        "@ux",
+        "@chain:quota"
+      ],
+      "file": "tests/m2/p1_ux_test.go",
+      "evidence_mode": "STANDARD",
+      "est_time": "~15 s",
+      "status": "READY",
+      "confidence": {
+        "score": 70,
+        "reason": "Số liệu thu nhỏ theo T (không dùng 100.000); vị trí trường remaining_tokens trong thân lỗi chưa có bằng chứng (test chấp nhận cả trong error và cấp cao nhất)."
+      },
+      "executor_task": "E-2"
+    },
+    {
+      "id": "TC-P1-003",
+      "name": "Vượt T có header overage; chạm 110% thì 429 quota_hard_cap_exceeded kèm Retry-After tới kỳ sau",
+      "priority": "P1",
+      "category": "ux",
+      "priority_reason": "Hành trình UC-3: cảnh báo vượt hạn mức rồi bị chặn cứng.",
+      "trace": [
+        "AC-45",
+        "BR-11",
+        "BR-15",
+        "D19"
+      ],
+      "role": "Tenant dev (SDK)",
+      "prep": [
+        "Tenant QUOTA_B, dùng 102% T bằng request thật"
+      ],
+      "steps": [
+        "Gửi request, đọc header x-quota-*",
+        "Gửi tiếp tới khi gặp quota_hard_cap_exceeded"
+      ],
+      "expected": [
+        "200 có x-quota-limit-tokens = T và x-quota-overage-tokens > 0",
+        "429 quota_hard_cap_exceeded, Retry-After là số giây > 0 và ≤ 31 ngày, message nêu 110%"
+      ],
+      "tool": "Go test (net/http, build tag m2)",
+      "tags": [
+        "@P1",
+        "@ux",
+        "@chain:quota"
+      ],
+      "file": "tests/m2/p1_ux_test.go",
+      "evidence_mode": "STANDARD",
+      "est_time": "~20 s",
+      "status": "READY",
+      "confidence": {
+        "score": 65,
+        "reason": "Cách chạm trần phụ thuộc cài đặt giữ chỗ (có thể gặp reservation_exceeded trước); test chấp nhận cả hai trên đường tới trần. Rủi ro flaky."
+      },
+      "executor_task": "E-2"
+    },
+    {
+      "id": "TC-P1-004",
+      "name": "Tenant ồn gấp 10 lần giới hạn không làm tenant kia bị 429 hay chậm quá 10%",
+      "priority": "P1",
+      "category": "ux",
+      "priority_reason": "Cô lập tenant là lời hứa chính của gateway nhiều tenant (UC-3).",
+      "trace": [
+        "AC-11",
+        "M-8",
+        "BR-13"
+      ],
+      "role": "Hai tenant dev",
+      "prep": [
+        "Tenants NOISY và CALM cùng giới hạn rps (M2_NOISY_LIMIT_RPS)"
+      ],
+      "steps": [
+        "Chạy CALM một mình ở nửa giới hạn",
+        "Chạy đồng thời NOISY ×10 và CALM"
+      ],
+      "expected": [
+        "CALM không nhận 429",
+        "NOISY nhận 429",
+        "p99 CALM khi có ồn ≤ 1,10 × lúc một mình"
+      ],
+      "tool": "Go test (net/http, build tag m2)",
+      "tags": [
+        "@P1",
+        "@ux",
+        "@perf-sensitive"
+      ],
+      "file": "tests/m2/p1_ux_test.go",
+      "evidence_mode": "STANDARD",
+      "est_time": "~125 s",
+      "status": "READY",
+      "confidence": {
+        "score": 60,
+        "reason": "Số đo p99 trên laptop dùng chung CPU nhiễu; AC verify là metric. Mặc định 60 s thay vì 5 phút."
+      },
+      "executor_task": "E-2"
+    },
+    {
+      "id": "TC-P1-005",
+      "name": "Mất mọi node Redis: limiter cục bộ chặn ≤ 30×60×1,10, từ chối oan ≤ 5% ở 24 rps, không request nào chờ > 1 s",
+      "priority": "P1",
+      "category": "ux",
+      "priority_reason": "Gateway phải sống khi Redis chết (D21, UC-3).",
+      "trace": [
+        "AC-12(a)",
+        "AC-12(b)",
+        "D21",
+        "BR-13"
+      ],
+      "role": "Tenant dev + operator",
+      "prep": [
+        "Tenant RATE30 giới hạn 30 rps",
+        "Dịch vụ compose của Redis (M2_REDIS_SERVICES)"
+      ],
+      "steps": [
+        "docker compose stop các node Redis",
+        "Gửi 60 rps trong 60 s",
+        "Gửi 24 rps trong 60 s",
+        "Cleanup: start lại Redis"
+      ],
+      "expected": [
+        "(a) chấp nhận ≤ 1980; lỗi chỉ là 429 rate_limit_exceeded; mỗi request ≤ 1 s",
+        "(b) ≥ 95% được chấp nhận"
+      ],
+      "tool": "Go test (net/http, build tag m2)",
+      "tags": [
+        "@P1",
+        "@ux",
+        "@chaos"
+      ],
+      "file": "tests/m2/p1_ux_test.go",
+      "evidence_mode": "STANDARD",
+      "est_time": "~140 s",
+      "status": "READY",
+      "confidence": {
+        "score": 60,
+        "reason": "Chạy thật cần profile ha chưa có (T-30/T-33); tên dịch vụ do môi trường truyền."
+      },
+      "executor_task": "E-3"
+    },
+    {
+      "id": "TC-P1-006",
+      "name": "Kill Redis primary dưới 100 rps: Sentinel đề bạt ≤ 15 s, không request chờ > 1 s, chấp nhận ≤ giới hạn×1,10",
+      "priority": "P1",
+      "category": "ux",
+      "priority_reason": "Failover Redis là kịch bản vận hành chính của M2 (UC-3).",
+      "trace": [
+        "AC-29",
+        "D21",
+        "BR-13"
+      ],
+      "role": "Operator",
+      "prep": [
+        "Tenant FAILOVER",
+        "Sentinel truy cập được (M2_SENTINEL_ADDR)"
+      ],
+      "steps": [
+        "Ghi địa chỉ master hiện tại",
+        "Tải 100 rps, sau 5 s kill primary",
+        "Hỏi Sentinel tới khi địa chỉ master đổi"
+      ],
+      "expected": [
+        "Thời gian đề bạt ≤ 15 s",
+        "Không request nào > 1 s",
+        "Số chấp nhận ≤ limit×giây×1,10 + limit"
+      ],
+      "tool": "Go test (net/http, build tag m2)",
+      "tags": [
+        "@P1",
+        "@ux",
+        "@chaos"
+      ],
+      "file": "tests/m2/p1_ux_test.go",
+      "evidence_mode": "STANDARD",
+      "est_time": "~75 s",
+      "status": "READY",
+      "confidence": {
+        "score": 55,
+        "reason": "Test đo thời gian đề bạt ở Sentinel, chưa đo thời điểm gateway ghi lại được vào primary mới (không có chỉ báo ngoài); bổ sung khi có metric."
+      },
+      "executor_task": "E-3"
+    },
+    {
+      "id": "TC-P1-007",
+      "name": "Thu hồi API key bằng nạp lại nóng: key bị gỡ nhận 401 trong ≤ 2 chu kỳ poll, key khác vẫn dùng được",
+      "priority": "P1",
+      "category": "security",
+      "priority_reason": "Thu hồi key không hiệu lực là lộ quyền truy cập (Critical, S-9) nên nâng lên P1.",
+      "trace": [
+        "D23",
+        "S-9",
+        "S-18",
+        "AC-36"
+      ],
+      "role": "Operator + tenant",
+      "prep": [
+        "Tệp tenants ghi được trong môi trường test"
+      ],
+      "steps": [
+        "Gọi bằng key X được 200",
+        "Gỡ hash của X khỏi tệp tenants",
+        "Chờ tới khi nhận 401 (tối đa 2 chu kỳ poll = 10 s)"
+      ],
+      "expected": [
+        "401 invalid_api_key",
+        "Key của tenant khác vẫn 200"
+      ],
+      "tool": "Go test (net/http, build tag m2)",
+      "tags": [
+        "@P1",
+        "@security",
+        "@critical"
+      ],
+      "file": "(chưa viết)",
+      "evidence_mode": "STANDARD",
+      "est_time": "không chạy",
+      "status": "BLOCKED_MISSING_INFO",
+      "confidence": {
+        "score": 40,
+        "reason": "Chưa có lược đồ tệp tenants (T-28) nên không viết mã được; câu hỏi Q2."
+      },
+      "escalated_critical": true
+    },
+    {
+      "id": "TC-P2-001",
+      "name": "Gói hết hạn: 403 subscription_expired, backend không nhận request",
+      "priority": "P2",
+      "category": "ui",
+      "priority_reason": "Thông báo lỗi đúng nghiệp vụ cho tenant (UC-1).",
+      "trace": [
+        "AC-37",
+        "D23",
+        "BR-17"
+      ],
+      "role": "Tenant dev",
+      "prep": [
+        "Tenant EXPIRED (gói hết hiệu lực do môi trường cấu hình)"
+      ],
+      "steps": [
+        "Đọc số request mock",
+        "Gọi chat",
+        "Đọc lại số request mock"
+      ],
+      "expected": [
+        "403 code subscription_expired",
+        "Số request mock không đổi"
+      ],
+      "tool": "Go test (net/http, build tag m2)",
+      "tags": [
+        "@P2",
+        "@ui"
+      ],
+      "file": "tests/m2/p2_p3_p4_test.go",
+      "evidence_mode": "STANDARD",
+      "est_time": "<5 s",
+      "status": "READY",
+      "confidence": {
+        "score": 65,
+        "reason": "Không kiểm được 'không phát usage event' ở mức hộp đen (outbox là M3); chỉ kiểm backend."
+      },
+      "executor_task": "E-4"
+    },
+    {
+      "id": "TC-P2-002",
+      "name": "Thiếu hoặc sai API key: 401 invalid_api_key, thông báo đúng, không lặp lại key",
+      "priority": "P2",
+      "category": "ui",
+      "priority_reason": "Thông báo lỗi xác thực đúng nghiệp vụ.",
+      "trace": [
+        "AC-36",
+        "BR-17"
+      ],
+      "role": "Tenant dev",
+      "prep": [
+        "Không cần data"
+      ],
+      "steps": [
+        "Gọi không header",
+        "Gọi với key không tồn tại có tiền tố runId"
+      ],
+      "expected": [
+        "401 invalid_api_key, message nêu 'API key không hợp lệ'",
+        "Thân phản hồi không chứa key đã gửi"
+      ],
+      "tool": "Go test (net/http, build tag m2)",
+      "tags": [
+        "@P2",
+        "@ui"
+      ],
+      "file": "tests/m2/p2_p3_p4_test.go",
+      "evidence_mode": "STANDARD",
+      "est_time": "<5 s",
+      "status": "READY",
+      "confidence": {
+        "score": 80,
+        "reason": "Hành vi M1 đã có; kiểm log không làm được ở hộp đen (phần 'key không xuất hiện trong log' chưa phủ)."
+      },
+      "executor_task": "E-4"
+    },
+    {
+      "id": "TC-P2-003",
+      "name": "3 lần 429 giữ chỗ liên tiếp: ≤ 50 ms, không Retry-After, không để khoá giữ chỗ treo",
+      "priority": "P2",
+      "category": "ui",
+      "priority_reason": "Hành vi client retry tự động của SDK (AC-53).",
+      "trace": [
+        "AC-53",
+        "R-6",
+        "D19"
+      ],
+      "role": "Tenant dev (SDK retry)",
+      "prep": [
+        "Tenant QUOTA_C dùng 105% T"
+      ],
+      "steps": [
+        "Gửi request giữ chỗ quá lớn 3 lần",
+        "Gửi 1 request nhỏ rồi chờ 1,5 s",
+        "Gửi lại request quá lớn"
+      ],
+      "expected": [
+        "Mỗi lần 429 quota_reservation_exceeded ≤ 50 ms, không Retry-After, remaining_tokens bằng nhau",
+        "remaining_tokens sau = trước − token request nhỏ (không bị trừ do khoá treo)"
+      ],
+      "tool": "Go test (net/http, build tag m2)",
+      "tags": [
+        "@P2",
+        "@ui"
+      ],
+      "file": "tests/m2/p2_p3_p4_test.go",
+      "evidence_mode": "STANDARD",
+      "est_time": "~15 s",
+      "status": "READY",
+      "confidence": {
+        "score": 60,
+        "reason": "Ngưỡng 50 ms trên laptop có thể nhiễu; kiểm khoá treo qua remaining_tokens thay vì xem khoá Redis (tên khoá chưa biết)."
+      },
+      "executor_task": "E-4"
+    },
+    {
+      "id": "TC-P2-004",
+      "name": "Header x-quota-used-tokens là số trước request và cộng dồn đúng",
+      "priority": "P2",
+      "category": "ui",
+      "priority_reason": "Ngữ nghĩa header đã chốt ở Q7/D19, client dựa vào nó.",
+      "trace": [
+        "D19",
+        "Q7",
+        "AC-45"
+      ],
+      "role": "Tenant dev",
+      "prep": [
+        "Tenant QUOTA_E mới"
+      ],
+      "steps": [
+        "Gọi 2 lần liên tiếp",
+        "So used lần 2 với used lần 1 + token lần 1"
+      ],
+      "expected": [
+        "used2 = used1 + usage.total_tokens lần 1",
+        "x-quota-limit-tokens = T"
+      ],
+      "tool": "Go test (net/http, build tag m2)",
+      "tags": [
+        "@P2",
+        "@ui"
+      ],
+      "file": "tests/m2/p2_p3_p4_test.go",
+      "evidence_mode": "STANDARD",
+      "est_time": "<5 s",
+      "status": "READY",
+      "confidence": {
+        "score": 72,
+        "reason": "Ngữ nghĩa lấy từ D19 đã duyệt."
+      },
+      "executor_task": "E-4"
+    },
+    {
+      "id": "TC-P3-001",
+      "name": "20 request song song cạnh trần: tổng token thực dùng không vượt 110% T",
+      "priority": "P3",
+      "category": "data",
+      "priority_reason": "Tính đúng quota khi đồng thời là ràng buộc cốt lõi (AC-10).",
+      "trace": [
+        "AC-10",
+        "D19",
+        "BR-11"
+      ],
+      "role": "Tenant dev",
+      "prep": [
+        "Tenant QUOTA_D dùng 105% T"
+      ],
+      "steps": [
+        "Đọc phần còn lại",
+        "Gửi 20 request song song, mỗi cái giữ chỗ ≈ 1/8 phần còn lại"
+      ],
+      "expected": [
+        "Mỗi kết quả là 200 hoặc 429 do quota",
+        "Dùng trước + token của các 200 ≤ 1,1T",
+        "Có ít nhất một 429"
+      ],
+      "tool": "Go test (net/http, build tag m2)",
+      "tags": [
+        "@P3",
+        "@data"
+      ],
+      "file": "tests/m2/p2_p3_p4_test.go",
+      "evidence_mode": "STANDARD",
+      "est_time": "~15 s",
+      "status": "READY",
+      "confidence": {
+        "score": 68,
+        "reason": "Tham số tạo áp lực phụ thuộc kích thước giữ chỗ thực; có thể không chạm trần nếu cài đặt giữ chỗ nhỏ."
+      },
+      "executor_task": "E-4"
+    },
+    {
+      "id": "TC-P3-002",
+      "name": "Request kéo qua ranh giới kỳ: ghi vào kỳ sau, request kế tiếp không bị 429 vì quota kỳ trước",
+      "priority": "P3",
+      "category": "data",
+      "priority_reason": "Gán kỳ theo lúc kết thúc (BR-15).",
+      "trace": [
+        "AC-44",
+        "BR-15"
+      ],
+      "role": "Tenant dev",
+      "prep": [
+        "Cần điều khiển đồng hồ gateway quanh 00:00 UTC"
+      ],
+      "steps": [
+        "Gửi request bắt đầu 23:59:59 UTC, kết thúc 00:00:01",
+        "Gửi request thứ hai 00:00:02"
+      ],
+      "expected": [
+        "Used kỳ mới bắt đầu từ token của request thứ nhất"
+      ],
+      "tool": "Go test (net/http, build tag m2)",
+      "tags": [
+        "@P3",
+        "@data"
+      ],
+      "file": "(chưa viết)",
+      "evidence_mode": "STANDARD",
+      "est_time": "không chạy",
+      "status": "BLOCKED_MISSING_INFO",
+      "confidence": {
+        "score": 40,
+        "reason": "Hộp đen không điều khiển được đồng hồ; phủ bởi test fake clock T-32 (Go, trong gói limiter). Câu hỏi Q3."
+      }
+    },
+    {
+      "id": "TC-P4-001",
+      "name": "ACL Redis: không AUTH là NOAUTH, user default đóng, user gateway bị NOPERM với KEYS/CONFIG/ACL",
+      "priority": "P4",
+      "category": "security",
+      "priority_reason": "Lộ quyền Redis khi gateway bị chiếm (S-4, D24).",
+      "trace": [
+        "D24",
+        "S-4"
+      ],
+      "role": "Kẻ có mạng nội bộ",
+      "prep": [
+        "Địa chỉ + user + mật khẩu qua biến môi trường"
+      ],
+      "steps": [
+        "PING không AUTH",
+        "AUTH default rỗng",
+        "AUTH user gateway rồi PING, KEYS *, CONFIG GET, ACL LIST"
+      ],
+      "expected": [
+        "-NOAUTH; default không +OK; PING +PONG; ba lệnh còn lại -NOPERM"
+      ],
+      "tool": "Go test (net/http, build tag m2)",
+      "tags": [
+        "@P4",
+        "@security"
+      ],
+      "file": "tests/m2/p2_p3_p4_test.go",
+      "evidence_mode": "STANDARD",
+      "est_time": "<5 s",
+      "status": "READY",
+      "confidence": {
+        "score": 72,
+        "reason": "Cố ý không chạy FLUSHALL (huỷ dữ liệu) nên dùng KEYS/CONFIG/ACL để chứng minh; EVALSHA hợp lệ chưa kiểm vì cần SHA script."
+      },
+      "executor_task": "E-4"
+    },
+    {
+      "id": "TC-P4-002",
+      "name": "max_tokens khổng lồ/âm/dạng lạ không làm tràn giữ chỗ, không 5xx, tenant không bị khoá",
+      "priority": "P4",
+      "category": "security",
+      "priority_reason": "Điều kiện security-scan 1: phép cộng bão hoà, trần max_tokens.",
+      "trace": [
+        "security-scan điều kiện 1",
+        "D20",
+        "AC-10"
+      ],
+      "role": "Tenant là kẻ tấn công",
+      "prep": [
+        "Tenant QUOTA_F mới"
+      ],
+      "steps": [
+        "Gửi max_tokens = 2^63−1, 2^63, 1e19, −1, chuỗi số lớn",
+        "Gọi lại request bình thường"
+      ],
+      "expected": [
+        "Không 5xx",
+        "Không 200 với token > 1,1T",
+        "Request bình thường sau đó vẫn 200"
+      ],
+      "tool": "Go test (net/http, build tag m2)",
+      "tags": [
+        "@P4",
+        "@security"
+      ],
+      "file": "tests/m2/p2_p3_p4_test.go",
+      "evidence_mode": "STANDARD",
+      "est_time": "<5 s",
+      "status": "READY",
+      "confidence": {
+        "score": 60,
+        "reason": "Chấp nhận cả 400 lẫn hạ xuống trần (theo Q4 cũ); không đọc được trạng thái Redis nên chỉ kiểm hệ quả quan sát được."
+      },
+      "executor_task": "E-4"
+    },
+    {
+      "id": "TC-P5-001",
+      "name": "Redis chạy lại: về limiter phân tán ≤ 30 s; replica 3 → 4: giới hạn cục bộ 7,5 rps ≤ 30 s; có metric chế độ suy giảm",
+      "priority": "P5",
+      "category": "other",
+      "priority_reason": "Phần còn lại của AC-12 (c) và hồi phục.",
+      "trace": [
+        "AC-12(c)",
+        "D21",
+        "D22"
+      ],
+      "role": "Operator",
+      "prep": [
+        "Cần tên metric chế độ suy giảm"
+      ],
+      "steps": [
+        "Dừng Redis, scale gateway 3 → 4, đọc giới hạn cục bộ",
+        "Bật Redis, chờ quay về phân tán"
+      ],
+      "expected": [
+        "Quay về phân tán ≤ 30 s",
+        "N đổi ≤ 30 s"
+      ],
+      "tool": "Go test (net/http, build tag m2)",
+      "tags": [
+        "@P5",
+        "@other",
+        "@chaos"
+      ],
+      "file": "(chưa viết)",
+      "evidence_mode": "STANDARD",
+      "est_time": "không chạy",
+      "status": "BLOCKED_MISSING_INFO",
+      "confidence": {
+        "score": 40,
+        "reason": "Tên metric/log của chế độ suy giảm chưa có (T-33). Câu hỏi Q4."
+      }
+    }
+  ],
+  "coverage": [
+    {
+      "ref": "AC-9",
+      "tests": [
+        "TC-P1-001"
+      ]
+    },
+    {
+      "ref": "AC-10",
+      "tests": [
+        "TC-P1-002",
+        "TC-P3-001"
+      ]
+    },
+    {
+      "ref": "AC-11",
+      "tests": [
+        "TC-P1-004"
+      ]
+    },
+    {
+      "ref": "AC-12",
+      "tests": [
+        "TC-P1-005",
+        "TC-P5-001"
+      ]
+    },
+    {
+      "ref": "AC-29",
+      "tests": [
+        "TC-P1-006"
+      ]
+    },
+    {
+      "ref": "AC-36",
+      "tests": [
+        "TC-P2-002"
+      ]
+    },
+    {
+      "ref": "AC-37",
+      "tests": [
+        "TC-P2-001"
+      ]
+    },
+    {
+      "ref": "AC-44",
+      "tests": [
+        "TC-P3-002"
+      ]
+    },
+    {
+      "ref": "AC-45",
+      "tests": [
+        "TC-P1-003",
+        "TC-P2-004"
+      ]
+    },
+    {
+      "ref": "AC-53",
+      "tests": [
+        "TC-P2-003"
+      ]
+    },
+    {
+      "ref": "D19",
+      "tests": [
+        "TC-P2-004",
+        "TC-P1-002"
+      ]
+    },
+    {
+      "ref": "D23",
+      "tests": [
+        "TC-P1-007"
+      ]
+    },
+    {
+      "ref": "D24",
+      "tests": [
+        "TC-P4-001"
+      ]
+    },
+    {
+      "ref": "security-scan điều kiện 1",
+      "tests": [
+        "TC-P4-002"
+      ]
+    }
+  ],
+  "seed_requests": [],
+  "evidence_plan": {
+    "acceptance_required": false,
+    "output_dir": "docs/plans/po/llm-inference-gateway/runs/<RUN_ID>/evidence/",
+    "note": "ACCEPTANCE=false; không có UI nên không áp dụng video/ảnh/biểu đồ trạng thái."
+  },
+  "load_tests": [],
+  "generated_files": [
+    "tests/m2/helpers_test.go",
+    "tests/m2/p1_ux_test.go",
+    "tests/m2/p2_p3_p4_test.go",
+    "tests/m2/README.md"
+  ],
+  "static_checks": [
+    {
+      "command": "gofmt -l tests/m2",
+      "result": "không có file lệch format"
+    },
+    {
+      "command": "go vet -tags m2 ./tests/m2/",
+      "result": "sạch"
+    },
+    {
+      "command": "go test -tags m2 -list '.*' ./tests/m2/",
+      "result": "13 hàm TestTC_* (P1-001..006, P2-001..004, P3-001, P4-001, P4-002)"
+    },
+    {
+      "command": "grep -nE \"TODO|FIXME|HACK|XXX|fmt.Print\" tests/m2/*",
+      "result": "không có kết quả"
+    }
+  ],
+  "executor_tasks": [
+    {
+      "id": "E-1",
+      "goal": "Kiểm môi trường và biên dịch: stack ha chạy (gateway x3, Redis Sentinel, mock), biến M2_* đã đặt, test biên dịch và liệt kê đủ 13 ca.",
+      "preconditions": [
+        "Docker Desktop chạy; profile ha và cấu hình tenant test (T-28/T-30) đã có",
+        "Biến môi trường M2_* theo tests/m2/README.md",
+        "Không phải production"
+      ],
+      "commands": [
+        "go vet -tags m2 ./tests/m2/",
+        "go test -tags m2 -list '.*' ./tests/m2/",
+        "curl -sf <mỗi replica>/readyz"
+      ],
+      "expected": "vet sạch; danh sách có đúng 13 hàm TestTC_*; mọi replica ready.",
+      "on_fail": "Chỉ thu thập đầu ra và tên biến thiếu, không sửa.",
+      "stop_if": "Thiếu biến hoặc replica không ready: dừng, báo.",
+      "report_to": "docs/plans/po/llm-inference-gateway/runs/<RUN_ID>/",
+      "est_time": "~2 phút",
+      "confidence": {
+        "score": 70,
+        "reason": "Phụ thuộc profile ha và tenant test chưa tồn tại."
+      }
+    },
+    {
+      "id": "E-2",
+      "goal": "Chạy nhóm P1 không phá hạ tầng: TC-P1-001..004 (rate limit, quota, tenant ồn). Cú pháp lọc của Go test: -run nhận regex, thay '-' bằng '_' trong test_id (TC-P1-001 thành TC_P1_001) và nối bằng '|'.",
+      "preconditions": [
+        "E-1 xanh",
+        "Redis có trạng thái quota sạch cho tenant QUOTA_A/B trong kỳ hiện tại"
+      ],
+      "commands": [
+        "go test -tags m2 -count=1 -v -timeout 20m ./tests/m2/ -run 'TC_P1_001|TC_P1_002|TC_P1_003|TC_P1_004'"
+      ],
+      "expected": "4 test pass; không test nào bị skip (skip = thiếu biến, tính là chưa chạy).",
+      "on_fail": "Thu thập log test, RUN_ID, bước fail; không tự sửa.",
+      "stop_if": "TC-P1-001 hoặc TC-P1-002 fail nghiêm trọng: dừng và báo ngay.",
+      "report_to": "docs/plans/po/llm-inference-gateway/runs/<RUN_ID>/",
+      "est_time": "~5 phút",
+      "confidence": {
+        "score": 60,
+        "reason": "Số đo thời gian trên laptop; TC-P1-003 và TC-P1-004 dễ flaky."
+      },
+      "rerun_template": "go test -tags m2 -count=1 -v -timeout 20m ./tests/m2/ -run \"{tests}\""
+    },
+    {
+      "id": "E-3",
+      "goal": "Chạy nhóm chaos P1: TC-P1-005, TC-P1-006 (dừng/kill Redis). Chỉ chạy sau E-2. Cú pháp lọc của Go test: -run nhận regex, thay '-' bằng '_' trong test_id (TC-P1-001 thành TC_P1_001) và nối bằng '|'.",
+      "preconditions": [
+        "E-2 đã chạy",
+        "docker compose dùng được; Redis có thể khởi động lại",
+        "Tenant RATE30 và FAILOVER cấu hình"
+      ],
+      "commands": [
+        "go test -tags m2 -count=1 -v -timeout 20m ./tests/m2/ -run 'TC_P1_005|TC_P1_006'",
+        "docker compose <M2_COMPOSE_ARGS> ps"
+      ],
+      "expected": "2 test pass; sau khi xong mọi dịch vụ Redis chạy lại.",
+      "on_fail": "Thu thập log, trạng thái compose; không tự sửa; bảo đảm Redis được bật lại.",
+      "stop_if": "Redis không khởi động lại được: dừng và báo.",
+      "report_to": "docs/plans/po/llm-inference-gateway/runs/<RUN_ID>/",
+      "est_time": "~6 phút",
+      "confidence": {
+        "score": 50,
+        "reason": "Cần profile ha thật và tên dịch vụ đúng; chưa chạy được tới khi T-30/T-33 xong."
+      },
+      "rerun_template": "go test -tags m2 -count=1 -v -timeout 20m ./tests/m2/ -run \"{tests}\""
+    },
+    {
+      "id": "E-4",
+      "goal": "Chạy nhóm P2, P3, P4: TC-P2-001..004, TC-P3-001, TC-P4-001, TC-P4-002. Cú pháp lọc của Go test: -run nhận regex, thay '-' bằng '_' trong test_id (TC-P1-001 thành TC_P1_001) và nối bằng '|'.",
+      "preconditions": [
+        "E-1 xanh",
+        "Mỗi test dùng tenant riêng (QUOTA_C, D, E, F; EXPIRED) với Redis sạch",
+        "M2_REDIS_ADDR/USER/PASS cho TC-P4-001"
+      ],
+      "commands": [
+        "go test -tags m2 -count=1 -v -timeout 15m ./tests/m2/ -run 'TC_P2_|TC_P3_001|TC_P4_'"
+      ],
+      "expected": "7 test pass.",
+      "on_fail": "Thu thập log; không tự sửa.",
+      "stop_if": "TC-P4-001 fail (ACL hở): báo ngay là phát hiện bảo mật.",
+      "report_to": "docs/plans/po/llm-inference-gateway/runs/<RUN_ID>/",
+      "est_time": "~2 phút",
+      "confidence": {
+        "score": 65,
+        "reason": "Phần lớn là kiểm hộp đen ngắn; phụ thuộc cấu hình tenant."
+      },
+      "rerun_template": "go test -tags m2 -count=1 -v -timeout 20m ./tests/m2/ -run \"{tests}\""
+    }
+  ],
+  "confidence": {
+    "score": 75,
+    "raw": 75,
+    "weighted_avg": 75,
+    "dimensions": [
+      {
+        "name": "Rõ AC/dữ liệu",
+        "score": 16,
+        "reason": "AC-9,10,11,12,29,36,37,45,53 và D19 đọc trực tiếp; AC-44 cần đồng hồ điều khiển được"
+      },
+      {
+        "name": "Chắc về selector/endpoint",
+        "score": 13,
+        "reason": "Endpoint /v1/chat/completions, mã lỗi (apierror) và mock /admin/stats có trong code; header x-quota-*, remaining_tokens chưa cài đặt nên vị trí suy từ AC/D19"
+      },
+      {
+        "name": "Ma trận data an toàn",
+        "score": 16,
+        "reason": "Mỗi test một tenant, không seed; rủi ro còn lại là tenant do môi trường dựng và reset Redis khi chạy lại"
+      },
+      {
+        "name": "Ổn định/tái dùng được",
+        "score": 14,
+        "reason": "Các ca đo thời gian/chaos trên laptop có thể flaky; chưa chạy lần nào"
+      },
+      {
+        "name": "Độ phủ ưu tiên",
+        "score": 16,
+        "reason": "Phủ AC M2 chính; 3 ca bị chặn có lý do (key hot reload, AC-44, hồi phục/N=4)"
+      }
+    ],
+    "caps_applied": [],
+    "reason": "Mã test biên dịch và liệt kê được; chưa chạy vì stack M2 (T-28..T-33) chưa có và qc-scan không chạy lên môi trường.",
+    "to_reach_threshold": "Đã đạt 75; trả lời Q1-Q4 để mở khoá 3 ca bị chặn và xác nhận biến môi trường."
+  },
+  "questions": [
+    {
+      "id": "Q1",
+      "text": "Ai dựng cấu hình tenant test (rate10, rate30, failover, noisy, calm, expired, quota A..F với T=M2_QUOTA_T) và profile ha, và đặt tên biến M2_* theo tests/m2/README.md?",
+      "ask": "Owner / dev T-28, T-30",
+      "affects": [
+        "TC-P1-001",
+        "TC-P1-002",
+        "TC-P1-003",
+        "TC-P1-004",
+        "TC-P1-005",
+        "TC-P1-006",
+        "TC-P2-001",
+        "TC-P2-003",
+        "TC-P2-004",
+        "TC-P3-001",
+        "TC-P4-001",
+        "TC-P4-002"
+      ],
+      "if_answers": [
+        {
+          "answer": "Dev dựng theo README",
+          "effect": "Chạy E-1..E-4 sau khi dev-executor xong"
+        },
+        {
+          "answer": "Đổi tên/giá trị",
+          "effect": "Sửa README và biến trong test"
+        }
+      ],
+      "blocking": false
+    },
+    {
+      "id": "Q2",
+      "text": "Lược đồ tệp tenants (trường key_sha256, plan, subscription) và đường dẫn tệp ghi được trong môi trường test để viết TC-P1-007 (thu hồi key bằng nạp lại nóng)?",
+      "ask": "Dev T-28",
+      "affects": [
+        "TC-P1-007"
+      ],
+      "if_answers": [
+        {
+          "answer": "Cung cấp lược đồ + đường dẫn",
+          "effect": "Viết test, chuyển READY"
+        },
+        {
+          "answer": "Không cung cấp",
+          "effect": "Giữ BLOCKED; dev tự viết test tích hợp trong T-28"
+        }
+      ],
+      "blocking": false
+    },
+    {
+      "id": "Q3",
+      "text": "AC-44 (ranh giới kỳ) chấp nhận phủ bằng test fake clock trong gói limiter của T-32, hay cần một cách chỉnh đồng hồ gateway ở mức hộp đen?",
+      "ask": "Owner",
+      "affects": [
+        "TC-P3-002"
+      ],
+      "if_answers": [
+        {
+          "answer": "Fake clock T-32 đủ",
+          "effect": "Chuyển TC-P3-002 thành tham chiếu tới test T-32"
+        },
+        {
+          "answer": "Cần hộp đen",
+          "effect": "Cần cờ/endpoint điều khiển thời gian chỉ ở môi trường test"
+        }
+      ],
+      "blocking": false
+    },
+    {
+      "id": "Q4",
+      "text": "Tên metric/log của chế độ suy giảm và cách đọc N hiện tại của limiter cục bộ là gì (để viết phần phục hồi ≤ 30 s và 3 sang 4 replica của AC-12)?",
+      "ask": "Dev T-33",
+      "affects": [
+        "TC-P5-001"
+      ],
+      "if_answers": [
+        {
+          "answer": "Có tên metric",
+          "effect": "Viết TC-P5-001 đọc metric qua cổng ops"
+        },
+        {
+          "answer": "Không có",
+          "effect": "Chỉ kiểm bằng tỉ lệ chấp nhận, độ chính xác thấp"
+        }
+      ],
+      "blocking": false
+    },
+    {
+      "id": "Q5",
+      "text": "Có cần bằng chứng nghiệm thu không? (Mặc định STANDARD; sản phẩm không có UI nên video/ảnh không áp dụng.)",
+      "ask": "Owner",
+      "affects": [
+        "evidence_plan"
+      ],
+      "if_answers": [
+        {
+          "answer": "Không",
+          "effect": "Giữ STANDARD"
+        },
+        {
+          "answer": "Có",
+          "effect": "Định nghĩa loại bằng chứng phù hợp cho API (log, bảng số đo)"
+        }
+      ],
+      "blocking": false
+    }
+  ],
+  "loop_history": [
+    {
+      "round": 1,
+      "trigger": "Vòng đầu sau CỔNG 2 (v3 M2)",
+      "change": "Sinh bộ test M2 hộp đen và qc-scan.json",
+      "confidence_before": 0,
+      "confidence_after": 75
+    }
+  ]
+}

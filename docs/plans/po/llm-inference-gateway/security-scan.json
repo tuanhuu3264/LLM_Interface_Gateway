@@ -3,1086 +3,420 @@
     "step": "security-scan",
     "slug": "llm-inference-gateway",
     "mode": "full",
-    "mode_reason": "Kế thừa tl-decision.json (meta.mode = full).",
-    "version": 1,
+    "mode_reason": "Kế thừa tl-decision.json v3 (meta.mode = full).",
+    "version": 2,
     "created_at": "2026-11-28",
-    "updated_at": "2026-11-28",
-    "status": "APPROVE_WITH_CONDITIONS — soát bởi subagent dev-workflow:security-reviewer, chỉ phân tích tĩnh; repo chưa có mã",
+    "updated_at": "2026-12-02",
+    "status": "APPROVE_WITH_CONDITIONS — subagent dev-workflow:security-reviewer soát lại tl-decision v3 (M2 chia nhỏ D18–D25, T-15..T-34, REF-3), chỉ phân tích tĩnh, có đối chiếu mã M1. Finding mới đánh số tiếp S-15..S-21; S-1..S-14 là của bản v1. Không có finding blocking.",
     "inputs": [
-      {
-        "path": "docs/plans/po/llm-inference-gateway/tl-decision.json",
-        "sha": "6c060bcfdee04deeb879ccd63f33eb9041a79352"
-      },
-      {
-        "path": "docs/plans/po/llm-inference-gateway/po-decision.json",
-        "sha": "9d136d254dd4f6197b3e19f9815bd91c0212b76f"
-      },
-      {
-        "path": "docs/plans/po/llm-inference-gateway/biz-tech-bridge.json",
-        "sha": "886f6ec6df61ffc8ce815874959107071efebe88"
-      }
-    ],
-    "validated": "tool"
+      { "path": "docs/plans/po/llm-inference-gateway/tl-decision.json", "sha": "32bc81695ba809a1ba105b760ebf6666d1b1b38d" },
+      { "path": "docs/plans/po/llm-inference-gateway/po-decision.json", "sha": "9d136d254dd4f6197b3e19f9815bd91c0212b76f" },
+      { "path": "docs/plans/po/llm-inference-gateway/biz-tech-bridge.json", "sha": "886f6ec6df61ffc8ce815874959107071efebe88" },
+      { "path": "docs/plans/po/llm-inference-gateway/security-scan.json (v1, tham chiếu)", "sha": "3dd84950a57bca8753ee54ac7bc2d9ab0e4142f3" },
+      { "path": "docs/plans/po/llm-inference-gateway/plan-approval.json (CỔNG 2 cũ, tham chiếu)", "sha": "e95f89f9d6f620c95bd9061f6478b2099cac90fd" }
+    ]
   },
   "verdict": "APPROVE_WITH_CONDITIONS",
   "conditions": [
-    "Trước khi bắt đầu T-03/T-05: thêm quality gate cho T-03 (/metrics và các endpoint vận hành chạy trên listener/cổng riêng, không đi qua Service công khai; read deadline cho body; otelhttp coi traceparent từ client là public endpoint) và cho T-05 (upstream request dựng từ allowlist header, gỡ Authorization của tenant, có test khẳng định mock không nhận key tenant) — S-5, S-6, S-7.",
-    "Vòng re-plan M2 (T-15/T-16) phải có: Redis ACL/mật khẩu cho gateway, quy trình sinh/xoay/thu hồi API key tĩnh (≥128 bit entropy, nhiều hash hoạt động cùng lúc cho mỗi tenant) — S-4, S-9.",
-    "Vòng re-plan M3 (T-17/T-18/T-19) phải có: role migration_owner (NOLOGIN) sở hữu schema/bảng, role runtime không phải owner; role riêng cho backfill/reverse; test âm (UPDATE/DELETE/TRUNCATE/ALTER TABLE ... DISABLE TRIGGER thất bại với billing_app); Kafka listener có xác thực + ACL theo KafkaUser; operator_id lấy từ danh tính hệ thống, không tự khai — S-3, S-4, S-8.",
-    "Vòng re-plan M6 (T-23/T-24/T-25) phải giải S-1, S-2, S-11: NLB giới hạn nguồn (loadBalancerSourceRanges), Grafana/ArgoCD chỉ qua port-forward, IMDSv2 hop limit 1, NetworkPolicy mặc định chặn; trust OIDC đúng dạng sub có environment; đường destroy của reaper không cần mở rộng endpoint EKS hay wildcard sub; job có contents: write được tách và giới hạn."
+    "Trước khi merge T-29 (và trong T-16/T-33): đặt trần cho max_tokens (theo trường mới của model trong config, vd max_output_tokens hoặc context_window; vượt thì 400 invalid_request_error hoặc hạ xuống trần theo câu trả lời Q4); tính số giữ chỗ bằng phép cộng bão hoà, chặn trên ở 1,1T + 1; chỉ truyền số nguyên dạng chuỗi sang Lua. Máy trạng thái D21/T-33 chỉ chuyển sang degraded khi gặp lỗi kết nối/timeout/READONLY/LOADING/MASTERDOWN; lỗi script, WRONGTYPE, NOPERM được tính riêng và không đổi chế độ. T-32 thêm test: max_tokens = 9223372036854775807 và 1e15 cho ra 4xx, limiter vẫn ở chế độ distributed (S-15).",
+    "D20/T-29: giữ chỗ phải bảo đảm chặn cứng 1,1T ngay cả với prompt được soạn để đánh lừa ước lượng: giữ chỗ cận trên theo byte (D20/C) khi còn vừa, chỉ khi gần trần mới đếm chính xác bằng tokenizer D3 cho request đó (theo Q5). Sửa trade-off D20 từ 'vượt một chút' thành giới hạn thật (tới khoảng 3 × 1,1T trong một đợt). T-32 thêm test AC-10 với prompt khoảng 1 byte/token, chạy song song (S-16).",
+    "T-33: khi suy giảm, phần còn lại của quota mỗi replica = (1,1T − used − reserved theo ảnh chụp) / N; thêm metric hoặc log số token phục vụ trong lúc suy giảm theo tenant để đối soát M3 dùng được (S-17).",
+    "T-15/T-28: kiểm mọi sha256 key là duy nhất trên mọi tenant (cả key_sha256 cũ lẫn keys[]), lúc khởi động và lúc nạp lại; có trùng thì loại cả file. Runbook thu hồi key có bước kiểm config_snapshot_generation tăng và key bị thu hồi trả 401. -hash-key đọc key từ stdin (S-18).",
+    "T-30: ACL của user gateway liệt kê đúng các lệnh mà rate/reserve/settle.lua gọi (Redis kiểm ACL cho cả lệnh redis.call trong script), không dùng @all hay @dangerous. Test: EVAL gọi FLUSHALL/CONFIG SET → NOPERM; script chạm khoá ngoài ~{t:* → NOPERM. Sentinel có user riêng cho gateway chỉ đủ quyền khám phá master và subscribe. limiter_impl = redis mà password_file rỗng thì từ chối khởi động, trừ khi có cờ test tường minh. Mọi lần nới ACL phải stop_and_ask và ghi lý do vào runbook (S-19).",
+    "T-30/T-32: image redis ghim digest của bản đã vá các CVE Lua công bố tháng 10/2025 (tối thiểu 8.2.2; nên lấy bản vá mới nhất lúc làm T-30) và haproxy 3.x bản vá mới nhất. Mở rộng tools/ci/check_pins.py để kiểm 'image:' trong .github/workflows và deploy/compose phải có @sha256. Thêm trivy image cho các image ghim trong compose, hoặc Dependabot cho deploy/compose (S-20).",
+    "plan-approval mới (duyệt lại CỔNG 2) phải chép lại các điều kiện 3 và 4 của bản cũ (S-1, S-2, S-3, S-4 phần Kafka, S-8, S-11) cùng trả lời Q1–Q3 của bản v1. T-20 (profile demo, Redis đơn) phải dùng ACL/secret init của D24 theo trả lời Q2 cũ, và phải nhận mục key demo lgw_demo_ / từ chối khi env=aws (hoặc chuyển rõ mục này sang T-23) (S-21).",
+    "Theo trả lời Q9 của Owner (không viết ADR 0005): docs/runbook.md và README phải ghi danh sách ACL kèm lý do, quy trình sinh/xoay/thu hồi key và cách sinh lại secret Redis; đưa vào done_when của T-28 và T-30."
   ],
   "system": {
     "assets": [
-      "API key tĩnh của tenant (cấu hình lưu dạng hash SHA-256)",
-      "Ledger double-entry micro-credit (billing.ledger_transactions/entries) và tính toàn vẹn append-only",
-      "gateway.request_starts, outbox, instance_heartbeats (quyết định idempotency và tính tiền)",
-      "Topic Kafka usage-events.v1",
-      "Bộ đếm rate limit/quota trên Redis",
-      "Semantic cache pgvector (prompt + câu trả lời của tenant, TTL 7 ngày)",
-      "Credential AWS ngắn hạn qua OIDC (role destroy), Terraform state trên S3",
-      "Image trên GHCR, pipeline GitHub Actions, nhánh main (ArgoCD theo dõi)",
-      "Ngân sách AWS 50 USD và GPU 100 USD (tài sản tài chính có thể bị lạm dụng)",
-      "Credential backend (vLLM --api-key, NGC/NIM) ở các buổi GPU"
+      "API key của tenant (bản thô chỉ có lúc -gen-key) và sha256 của key trong file cấu hình nạp lại nóng",
+      "Bộ đếm quota theo kỳ (used/reserved, ZSET giữ chỗ) và bucket rate trong Redis: căn cứ thực thi BR-11 (chặn cứng 1,1T) và tách phần trong/vượt hạn mức (PC-6) cho billing",
+      "Mật khẩu Redis/Sentinel (gateway, ops, replica, sentinel) sinh vào volume redis-secrets",
+      "Cấu hình tenant/gói (plans, valid_until, keys[]) quyết định ai được gọi và gọi bao nhiêu",
+      "Tính sẵn sàng của gateway và sự công bằng giữa các tenant (AC-11, AC-12)",
+      "Pipeline CI và các image bên thứ ba (redis, haproxy) ghim digest"
     ],
     "actors": [
-      "Client của tenant (SDK OpenAI) — ngoài, đã xác thực bằng API key",
-      "Người ngoài trên Internet (repo công khai; endpoint AWS theo buổi)",
-      "Tenant khác (truy cập chéo idempotency, cache, quota)",
-      "Operator (chính Owner): reconcile/backfill/reverse/xoá cache, apply Terraform",
-      "Pod/container trong cùng cluster hoặc compose network (nội bộ, có thể bị chiếm)",
-      "GitHub Actions (CI, nightly, reaper cron) và người gửi PR từ fork",
-      "Chuỗi cung ứng: Go module, action, image, tokenizer.json/model từ HF và Ollama, chart Strimzi/CNPG"
+      "Tenant hợp lệ (client SDK), kể cả tenant cố tình lách quota hoặc rate",
+      "Người ngoài không có key; người giữ một key đã lộ hoặc đã bị thu hồi",
+      "Owner/operator: sửa YAML tenant, chạy compose, đọc mật khẩu ops",
+      "AI agent viết mã scaffold/implement theo task",
+      "GitHub Actions (job integration có service Redis)",
+      "Nhà cung cấp upstream: image redis/haproxy trên Docker Hub, go-redis"
     ],
     "entry_points": [
-      "POST /v1/chat/completions, GET /v1/models (public API, Bearer)",
-      "/healthz, /readyz, /metrics trên cùng ServeMux với API (T-03)",
-      "Mock backend /admin/stats, /admin/mode (T-04)",
-      "CLI operator: cmd/reconcile (--backfill), ledger reverse, lệnh xoá cache, env extend",
-      "Kafka usage-events.v1 (producer relay, consumer ledger)",
-      "Redis (Sentinel), Postgres (CNPG/compose), Ollama :11434",
-      "Workflow GitHub Actions: ci, security, nightly, kind, aws-ttl-reaper, push GHCR",
-      "AWS: NLB tới gateway, EKS API endpoint (giới hạn CIDR), node ở public subnet, Lambda watchdog, SSM expires_at",
-      "Máy GPU thuê chạy vLLM/NIM (M5)"
+      "POST /v1/chat/completions: max_tokens và messages đi vào ước lượng prompt, Reserve/Settle (T-29)",
+      "GET /v1/models",
+      "File cấu hình tenants/plans được poll 5 s (T-28)",
+      "CLI gateway -gen-key / -hash-key",
+      "Cổng Redis/Sentinel trong mạng compose (không publish)",
+      "HAProxy 127.0.0.1:8088 (profile ha); ops listener :9090 của gateway-ha (không publish)",
+      "DNS của service gateway-ha (discovery N, T-31)",
+      "Service redis trong job integration của CI (T-32)"
     ],
     "trust_boundaries": [
-      "Internet ↔ gateway (NLB/compose cổng 127.0.0.1)",
-      "Gateway ↔ backend tự host (gồm máy GPU bên thứ ba)",
-      "Gateway/consumer ↔ Postgres, Redis, Kafka (mạng cluster/compose)",
-      "Schema gateway ↔ schema billing (ranh giới bằng role, D4/A)",
-      "Operator CLI ↔ DB (ghi ledger/outbox)",
-      "GitHub Actions ↔ AWS (OIDC) và ↔ GHCR/main (token ghi)",
-      "Repo công khai ↔ mọi người (cấu hình mẫu, dữ liệu bench, báo cáo đối soát)"
+      "Client ↔ HAProxy/gateway (localhost ở M2; Internet ở M6)",
+      "Gateway ↔ Redis/Sentinel (mạng compose, ACL + mật khẩu từ file)",
+      "Operator ↔ file cấu hình tenant và volume secret",
+      "Gateway ↔ DNS nội bộ (Docker/K8s)",
+      "Repo/CI ↔ registry image bên thứ ba"
     ],
     "data_classes": [
-      "Bí mật: API key tenant (plaintext chỉ ở client), mật khẩu DB/Redis/Kafka, NGC key, credential OIDC tạm, Terraform state",
-      "Tài chính (nội bộ, micro-credit, không quy đổi tiền thật): ledger, usage event, quota",
-      "Nhạy cảm: nội dung prompt/completion và semantic cache (tenant giả lập, nhưng cần coi là dữ liệu khách hàng)",
-      "Nội bộ: metrics, traces, log (request_id, tenant_id), báo cáo đối soát",
-      "Công khai: README, số đo, dữ liệu bench thô (BR-8), image GHCR",
-      "PII: danh tính git author trong lịch sử commit của repo công khai"
+      "Bí mật: API key thô, mật khẩu Redis/Sentinel",
+      "Nội bộ: sha256 của key, cấu hình tenant/gói, trạng thái bucket",
+      "Tài chính (giả lập): used/within/overage theo kỳ, cơ sở để tính giá vượt hạn mức",
+      "Nhạy cảm: nội dung prompt (không được ghi vào Redis theo gate của T-16; chỉ dùng số byte để ước lượng)",
+      "Công khai: số đo bench, README (collect_env.py không ghi hostname/user)"
     ]
   },
   "threat_model": [
     {
-      "flow": "Client → gateway /v1/chat/completions (M1: middleware request id → body limit → auth sha256 → parse → model → admission → upstream)",
+      "flow": "Auth + snapshot tenant nạp lại nóng (D23/A, T-15, T-28)",
       "stride": {
-        "S": "Bearer key so khớp bằng hash và so sánh constant-time (T-03) — ổn; trên AWS không có TLS nên key đi dạng rõ (S-1).",
-        "T": "",
-        "R": "x-request-id trên mọi response, span OTel, access log (AC-40) — ổn.",
-        "I": "/metrics cùng mux với API (S-6); cấm log key/prompt (T-03, T-10) — ổn.",
-        "D": "Có body limit 1 MB, ReadHeaderTimeout, backpressure 503; thiếu read deadline cho body và traceparent của client ép sampling 100% (S-7).",
-        "E": ""
+        "S": "Key 192 bit từ crypto/rand, đối chiếu qua sha256 nên khó đoán. Key demo sk-demo-123 vẫn hợp lệ ở profile local (đã hoãn sang M6). Hash trùng giữa hai tenant làm request bị gán nhầm tenant (S-18).",
+        "T": "Ai ghi được file cấu hình thì kiểm soát được tenant: đây là ranh giới tin cậy của operator, chấp nhận ở M2.",
+        "R": "Có metric config_reload_total và gauge generation. Không log key, hash hay tiền tố key.",
+        "I": "Nếu gán nhầm tenant, header x-quota-* để lộ số đã dùng của tenant khác (S-18).",
+        "D": "File hỏng thì giữ snapshot cũ: an toàn cho tính sẵn sàng, nhưng lệnh thu hồi key bị bỏ qua trong im lặng (S-18).",
+        "E": "Kiểm AC-37 ngay sau auth, trước limiter/backend."
       },
       "abuse_cases": [
-        "Gửi body nhỏ giọt để giữ goroutine/slot inflight",
-        "Gửi traceparent sampled=1 để vượt ratio 0,1 lúc đo tải",
-        "Dùng key demo trong repo công khai gọi endpoint AWS đang chạy"
+        "Tiếp tục dùng key đã lộ sau khi operator 'thu hồi' nhưng lần nạp lại bị lỗi parse",
+        "Dò key: không khả thi với 192 bit; 401 giống nhau cho mọi trường hợp"
       ]
     },
     {
-      "flow": "Gateway → backend (adapter + relay SSE, retry trước byte đầu)",
-      "stride": {
-        "S": "Credential backend (vLLM --api-key, NIM) chưa được thiết kế (S-5, S-12).",
-        "T": "",
-        "R": "",
-        "I": "Chưa có allowlist header: Authorization của tenant có thể bị chuyển tới backend/máy GPU bên thứ ba; 4xx của backend chuyển nguyên trạng có thể lộ thông tin nội bộ (S-5).",
-        "D": "Timeout dial 1 s, write deadline 30 s, huỷ upstream khi client ngắt — ổn.",
-        "E": ""
-      }
-    },
-    {
-      "flow": "Gateway → Redis limiter/quota (M2)",
-      "stride": {
-        "S": "Redis không có xác thực/ACL trong kế hoạch (S-4).",
-        "T": "Pod bất kỳ trong mạng có thể xoá/đặt lại bucket, quota của tenant (S-4).",
-        "R": "",
-        "I": "",
-        "D": "Fail-open bằng limiter cục bộ với biên 10% (BR-13) — đã chấp nhận và có biên.",
-        "E": ""
-      },
-      "abuse_cases": [
-        "Tenant khai thác chế độ suy giảm để vượt quota tối đa 10% (đã chấp nhận, có đối soát)"
-      ]
-    },
-    {
-      "flow": "Gateway → Postgres (request_starts, outbox) → relay → Kafka → consumer → ledger (M3)",
-      "stride": {
-        "S": "Kafka không có xác thực: producer bất kỳ có thể giả usage event (S-4).",
-        "T": "Append-only dựa vào REVOKE + trigger nhưng chưa tách quyền sở hữu bảng; owner có thể tắt trigger (S-3).",
-        "R": "",
-        "I": "",
-        "D": "Postgres sập → fail-closed 503 (BR-19) — chủ ý.",
-        "E": "Role runtime có thể trùng với role migration/superuser trong compose (S-3)."
-      },
-      "abuse_cases": [
-        "Race giữa các lần claim cùng Idempotency-Key — đã có partial unique index + test race (T-18)",
-        "Idempotency-Key bị dùng chéo tenant — đã chặn vì key unique theo (tenant, key)",
-        "Replay usage event — consumer idempotent ON CONFLICT DO NOTHING, unique (tenant, key)"
-      ]
-    },
-    {
-      "flow": "Operator CLI: reconcile --backfill, ledger reverse, xoá cache",
-      "stride": {
-        "S": "Không xác thực operator; operator_id tự khai (IO-8) (S-8).",
-        "T": "Backfill nhận số token do operator nhập — có kiểm 'already billed'/'key in progress' (D6/A).",
-        "R": "Danh tính và lý do do người chạy tự nhập nên không chống chối bỏ được (S-8).",
-        "I": "",
-        "D": "",
-        "E": "Chưa có role DB cho thao tác ghi; chỉ có reconcile_ro (S-3)."
-      }
-    },
-    {
-      "flow": "Semantic cache pgvector (M4)",
+      "flow": "Rate check + giữ chỗ/settle quota qua Lua (D18/D19/D20, T-16, T-29)",
       "stride": {
         "S": "",
-        "T": "",
-        "R": "",
-        "I": "Lọc tenant + model ở truy vấn, AC-49 kiểm chéo tenant với độ tương đồng 1,0 — tốt; dữ liệu lưu 7 ngày, chưa nói mã hoá ở trạng thái lưu (S-13).",
-        "D": "Cache bị bỏ qua nếu lỗi quá 50 ms (AC-20) — ổn.",
-        "E": ""
+        "T": "max_tokens không có trần (validate.go:75-79) dẫn tới tràn số trong phép cộng giữ chỗ, làm reserved bị âm (S-15). Prompt soạn để đánh lừa ước lượng giữ chỗ thiếu tới 3 lần (S-16).",
+        "R": "UsageEvent ghi token thật cùng within/overage; metric reservation_estimate_ratio.",
+        "I": "Header x-quota-* chỉ chứa số của chính tenant; 429 reservation trả remaining_tokens của chính tenant.",
+        "D": "Đầu vào do client điều khiển gây lỗi script có thể đẩy replica sang chế độ suy giảm (S-15). Script quét tối đa 64 mục nên không có vòng lặp không chặn.",
+        "E": "Lách chặn cứng BR-11/AC-10 bằng cách giữ chỗ thiếu (S-16) hoặc làm reserved âm (S-15)."
       },
       "abuse_cases": [
-        "Tenant B dò cache của tenant A bằng prompt giống hệt — đã chặn bởi BR-20/AC-49"
+        "Đầu kỳ, gửi 13 request song song, mỗi request prompt khoảng 25 KB ở mức 1 byte/token: tổng ước lượng ≈ 1,1T nhưng tiêu thật ≈ 3,3T",
+        "max_tokens = 2^63−1 để làm hỏng số giữ chỗ hoặc gây lỗi script",
+        "Race: 20 goroutine song song đã được bao bởi tính nguyên tử của script (AC-10 ở T-32)"
       ]
     },
     {
-      "flow": "CI/CD: PR/push → GitHub Actions → Trivy → GHCR → ArgoCD (main)",
+      "flow": "Chế độ suy giảm + discovery N (D21/D22, T-31, T-33)",
+      "stride": {
+        "S": "Giả mạo DNS nội bộ cần quyền trong mạng compose/cluster, ngoài phạm vi M2.",
+        "T": "Không ghi bù khi Redis về (Owner đã chấp nhận ở Q8).",
+        "R": "Có metric limiter_degraded và mode_transitions, nhưng chưa ghi số token phục vụ trong lúc suy giảm theo tenant (S-17).",
+        "I": "",
+        "D": "Lỗi đầu tiên là chuyển degraded; tenant có thể kích hoạt lặp lại (S-15). N quá cao làm từ chối oan (đã chấp nhận, ≤ 5 s).",
+        "E": "Mỗi replica cho dùng toàn bộ phần còn lại của quota, nên tổng có thể tới N lần (S-17)."
+      },
+      "abuse_cases": [
+        "Tenant cố tình gây lỗi script để giữ replica ở degraded rồi dùng quá quota nhân N"
+      ]
+    },
+    {
+      "flow": "Redis/Sentinel ACL và secret sinh trong volume (D24/A, T-30)",
+      "stride": {
+        "S": "User default tắt; gateway xác thực bằng password_file. password_file rỗng thì không AUTH (S-19).",
+        "T": "Nếu ACL bị nới thành @all để script chạy được, EVAL trở thành công cụ để chạy mọi lệnh (S-19). Gateway dùng user default của Sentinel có thể SENTINEL SET/MONITOR (S-19).",
+        "R": "Lệnh nhạy cảm của user ops không có audit; chấp nhận ở local.",
+        "I": "Mật khẩu chỉ nằm trong volume, mount ro, không qua env; gate cấm in ra log hoặc repo.",
+        "D": "Thiếu lệnh ACL → NOPERM → limiter lỗi (đã có trong risks của T-30).",
+        "E": "Lỗ hổng Lua sandbox của Redis (họ CVE-2025-49844) khai thác được bởi user có EVAL (S-20)."
+      },
+      "abuse_cases": [
+        "Lấy được gateway.pass rồi dùng EVAL để chạy FLUSHALL/CONFIG nếu ACL bị nới",
+        "Đổi master của Sentinel sang host khác bằng mật khẩu sentinel dùng chung"
+      ]
+    },
+    {
+      "flow": "CI integration với service Redis, harness chaos, bench (D25, T-32, T-14, T-34)",
       "stride": {
         "S": "",
-        "T": "Action ghim SHA, Trivy CLI ghim checksum, không pull_request_target — tốt; commit digest vào main và push perf-data cần token ghi chưa được giới hạn (S-11).",
+        "T": "Image service chỉ được ghim bằng gate thủ công; check_pins.py chỉ kiểm 'uses:' (S-20).",
         "R": "",
-        "I": "Secret scanning push protection, Trivy secret — tốt.",
+        "I": "Kết quả bench công khai; collect_env.py không ghi hostname/user.",
         "D": "",
-        "E": "Job có contents: write chạy mã bench/build có thể ghi vào main hoặc vượt branch protection (S-11)."
+        "E": "Workflow ci.yml mặc định permissions contents: read; job integration không xin thêm quyền."
       },
       "abuse_cases": [
-        "PR từ fork sửa workflow để lấy token — đã chặn (không pull_request_target, fork không có OIDC/secret)"
+        "Tag image bị đẩy lại hoặc image có CVE cũ không được ai phát hiện vì Dependabot/Trivy không phủ deploy/compose"
       ]
-    },
-    {
-      "flow": "Terraform/OIDC/reaper trên AWS (M6)",
-      "stride": {
-        "S": "Điều kiện trust 'ref main + environment' không khớp dạng claim sub khi job dùng environment (S-2).",
-        "T": "Quyền ghi Terraform state của role destroy chưa được nêu (S-2).",
-        "R": "",
-        "I": "Node ở public subnet, NodePort, Grafana/ArgoCD chưa định cách truy cập; API không TLS (S-1).",
-        "D": "Reaper cần K8s API (Helm provider) trong khi endpoint EKS chỉ mở cho CIDR của Owner → destroy kẹt → tốn tiền (S-2).",
-        "E": "Áp lực nới sub thành wildcard hoặc mở endpoint 0.0.0.0/0 khi destroy lỗi (S-2); IMDS của node (S-1)."
-      }
-    },
-    {
-      "flow": "Benchmark/buổi GPU thuê (M5)",
-      "stride": {
-        "S": "Endpoint vLLM/NIM trên máy bên thứ ba có thể không có xác thực (S-12).",
-        "T": "",
-        "R": "",
-        "I": "NGC key và key tenant thử nghiệm nằm trên máy bên thứ ba (S-12).",
-        "D": "Người lạ dùng GPU đang thuê làm tốn ngân sách 100 USD (S-12).",
-        "E": ""
-      }
     }
   ],
   "findings": [
     {
-      "id": "S-1",
-      "title": "Môi trường AWS mở gateway qua NLB công khai, không TLS, không giới hạn nguồn; chưa định cách truy cập các bề mặt vận hành",
+      "id": "S-15",
+      "title": "max_tokens không có trần: số giữ chỗ có thể tràn hoặc làm lỗi script, và lỗi đó do client kích hoạt lại đẩy replica sang chế độ suy giảm",
       "severity": "Medium",
-      "category": "Hạ tầng / Network exposure (OWASP API8 Security Misconfiguration)",
-      "attacker": "Bên ngoài (Internet)",
-      "confidence": {
-        "score": 75,
-        "reason": "D11/A ghi rõ NLB trực tiếp tới gateway và node ở public subnet; kế hoạch không nhắc TLS, loadBalancerSourceRanges, port-forward hay IMDS (0 lần xuất hiện)."
-      },
-      "argument": "D11/A: 'Service type LoadBalancer (NLB) trực tiếp tới gateway', node có IPv4 công khai. Không có TLS (không ACM), không giới hạn nguồn trên LB. Cách truy cập Grafana/ArgoCD (kube-prometheus-stack, ArgoCD qua Helm provider) chưa được định. Với client IP preservation, SG của node phải mở dải NodePort cho mọi nguồn, nên mọi Service NodePort đều lộ ra. Môi trường chỉ sống theo buổi 6 h và dữ liệu là giả lập nên mức độ là Medium, chưa tới High.",
+      "category": "Business logic / Unrestricted resource consumption (OWASP API4, API6) · validate input",
+      "attacker": "Tenant hợp lệ (đã xác thực)",
+      "confidence": { "score": 78, "reason": "Có bằng chứng trực tiếp cho phần validate (chỉ kiểm > 0, kiểu int) và cho mô tả 'lỗi đầu → degraded' trong D21/T-33. Kết cục chính xác (tràn âm hay lỗi script) tuỳ vào mã T-29/T-16 chưa viết." },
+      "argument": "validate.go nhận max_tokens là int 64 bit, chỉ kiểm > 0. T-29 tính giữ chỗ = ước lượng prompt + max_tokens rồi gọi Reserve, nhưng kế hoạch không có trần và không yêu cầu phép cộng bão hoà. D21/A và T-33 chuyển sang degraded ngay từ 'lỗi/timeout đầu tiên' mà không phân loại lỗi. Như vậy một đầu vào do client điều khiển có thể làm reserved bị âm (lách chặn cứng), hoặc gây lỗi script (HINCRBY nhận chuỗi số thực) và qua đó đổi chế độ của cả replica.",
       "attack_scenario": [
-        "Quét DNS/IP của NLB hoặc IP công khai của node trong buổi demo",
-        "Gọi /metrics và /readyz để biết backend, model và tải; thử key demo công bố trong repo",
-        "Nghe lén Bearer key đi qua HTTP rõ, hoặc vào Grafana/ArgoCD nếu chúng bị expose bằng mật khẩu mặc định",
-        "Dùng gateway để đốt compute hoặc đọc dashboard nội bộ"
+        "Tenant gửi chat completion với max_tokens = 9223372036854775807; validate.go:75-79 chấp nhận.",
+        "T-29 cộng ước lượng prompt với max_tokens: int64 tràn thành số âm, hoặc gửi số khổng lồ sang Lua (Lua dùng số thực double).",
+        "Trường hợp số âm: reserve.lua thấy used + reserved + yêu cầu ≤ 1,1T nên cho qua, reserved giảm; các request song song của tenant có thêm khoảng trống quá 1,1T suốt vòng đời request.",
+        "Trường hợp số khổng lồ: lệnh Redis lỗi trong script; D21/A coi đó là Redis hỏng nên replica chuyển degraded ít nhất 3 s.",
+        "Tenant lặp lại mỗi vài giây để giữ các replica ở chế độ cục bộ, nơi quota theo ảnh chụp và nhân N (S-17)."
       ],
       "evidence": [
-        {
-          "kind": "doc",
-          "ref": "tl-decision D11/A description (NLB trực tiếp, public subnet, SG 'chặn mọi inbound trừ từ LB')"
-        },
-        {
-          "kind": "doc",
-          "ref": "tl-decision T-23 quality_gates chỉ có 'Pod không privileged, runAsNonRoot', 'Không Bitnami, không ingress-nginx'"
-        },
-        {
-          "kind": "command",
-          "ref": "Tìm 'TLS', 'ACM', 'loadBalancerSourceRanges', 'IMDS', 'port-forward', 'NetworkPolicy' trong tl-decision.json → 0 kết quả"
-        }
+        { "kind": "repo", "ref": "src/contexts/llm_gateway/internal/httpapi/validate.go:75-79", "note": "Chỉ kiểm max_tokens <= 0" },
+        { "kind": "repo", "ref": "src/contexts/llm_gateway/internal/httpapi/validate.go:133-144", "note": "jsonInt.v kiểu int, không có cận trên" },
+        { "kind": "doc", "ref": "tl-decision v3 T-29 scope_in[1]; D21/A description; T-33 scope_in[0]", "note": "Giữ chỗ = ước lượng + max_tokens; 'Lỗi/timeout đầu tiên → degraded'" },
+        { "kind": "inference", "ref": "Ngữ nghĩa số Lua 5.1 trong Redis (double) và HINCRBY chỉ nhận số nguyên", "note": "Chưa chạy; Lua chưa được viết" }
       ],
-      "recommendation": "Sửa D11/A và thêm gate cho T-23/T-24: (1) loadBalancerSourceRanges = CIDR của Owner, chỉ mở tạm cho người xem demo; (2) TLS trên NLB bằng ACM nếu có domain, nếu không thì ghi rõ trong design doc là chấp nhận HTTP và chỉ cho IP được phép; (3) Grafana/ArgoCD/Prometheus chỉ ClusterIP, truy cập bằng kubectl port-forward, đổi mật khẩu admin mặc định thành Secret sinh ngẫu nhiên; (4) không có Service NodePort ngoài gateway; dùng target type ip để SG node không phải mở NodePort ra Internet; (5) launch template node bật IMDSv2 với hop limit 1; (6) trivy config có custom check cho Service type LoadBalancer thiếu sourceRanges.",
-      "extra_cost": {
-        "time": "2–4 h (AI scaffold values + test kind), Owner 0,5 h",
-        "budget": "0 USD (ACM miễn phí; domain nếu muốn khoảng 10–15 USD/năm, tuỳ chọn)",
-        "resources": "AI + Owner review",
-        "basis": "Thay đổi cấu hình Helm/Terraform, không thêm thành phần"
-      },
-      "affects": [
-        "D11",
-        "D9",
-        "T-23",
-        "T-24"
-      ],
-      "blocking": false
+      "recommendation": "(1) T-15: thêm trường trần đầu ra cho model (vd models[].max_output_tokens, mặc định theo model) và T-29 từ chối 400 khi vượt (hoặc hạ xuống trần, theo Q4). (2) T-29: phép cộng giữ chỗ bão hoà, chặn ở 1,1T + 1 (đủ để Lua trả reservation_exceeded); truyền số nguyên dạng chuỗi. (3) D21/T-33: chỉ lỗi kết nối, timeout, READONLY, LOADING, MASTERDOWN mới đổi chế độ; lỗi script, WRONGTYPE, NOPERM thì đếm bằng metric riêng, xử lý ở mức request và không đổi chế độ. (4) T-32: test max_tokens cực lớn, kiểm limiter vẫn distributed. (5) T-33 gate: không chuyển chế độ vì lỗi do đầu vào.",
+      "extra_cost": { "time": "AI 1–2 h (T-15, T-29, T-32); Owner 0,5–1 h (phân loại lỗi trong T-33)", "budget": "0 USD", "resources": "AI, Owner", "basis": "Thêm một trường config, một nhánh validate, phép cộng bão hoà, một switch phân loại lỗi go-redis và 2–3 test" },
+      "affects": ["D19", "D21", "T-15", "T-29", "T-32", "T-33", "AC-10", "BR-11"],
+      "blocking": false,
+      "hypothesis": false
     },
     {
-      "id": "S-2",
-      "title": "Role OIDC destroy và reaper: điều kiện trust không khớp dạng sub khi dùng environment; destroy cần K8s API bị chặn CIDR; thiếu quyền state; có rủi ro xoá nhầm bootstrap",
+      "id": "S-16",
+      "title": "Ước lượng prompt byte/3 (D20/A) có thể bị đánh lừa: giữ chỗ thiếu tới 3 lần, phá chặn cứng 1,1T của BR-11/AC-10",
       "severity": "Medium",
-      "category": "IAM / CI-to-cloud trust (least privilege, NIST SSDF PO.5)",
-      "attacker": "Chuỗi cung ứng/nội bộ (workflow trên nhánh khác) và rủi ro vận hành dẫn tới nới quyền",
-      "confidence": {
-        "score": 75,
-        "reason": "Văn bản D15/A rõ. Hành vi claim sub của GitHub OIDC khi có environment ('repo:<o>/<r>:environment:<name>') là kiến thức tài liệu, không truy cập URL trong phiên này nên ghi là suy luận."
-      },
-      "argument": "D15/A đặt trust 'repo:<owner>/<repo>:ref:refs/heads/main + environment aws-session'. Khi job khai báo environment, claim sub mặc định là dạng environment, không chứa ref. Vì vậy điều kiện như đang viết hoặc không bao giờ khớp, hoặc dễ bị 'sửa' thành wildcard repo:<o>/<r>:*. Session stack có ArgoCD qua Helm provider, nên terraform destroy phải gọi được EKS API, trong khi D11/A giới hạn endpoint theo CIDR của Owner và runner GitHub có IP động. Hệ quả là reaper thất bại và tài nguyên tiếp tục tốn tiền, hoặc phải mở endpoint ra 0.0.0.0/0. Quyền của role destroy chỉ có 'delete theo tag + đọc/list', chưa có quyền ghi/khoá state trên S3. Chưa có Deny tường minh cho tài nguyên bootstrap.",
+      "category": "Business logic abuse · option an toàn hơn bị bỏ vì hiệu năng",
+      "attacker": "Tenant hợp lệ",
+      "confidence": { "score": 80, "reason": "Với BPE mức byte thì số token ≤ số byte, nên ước lượng ceil(byte/3) có thể thấp hơn thật tới khoảng 3 lần. Công thức đã ghi trong D20/A. Vì reserved chỉ cộng theo ước lượng, nhiều request song song cùng lọt." },
+      "argument": "D20/A giữ chỗ theo ceil(tổng byte / 3) + 4 mỗi message. Tenant chọn prompt có khoảng 1 byte/token (ký hiệu hiếm, chuỗi ngẫu nhiên). Bất biến used + reserved ≤ 1,1T chỉ đúng khi số giữ chỗ là cận trên của mức dùng thật. Ở đây không phải, nên trong một đợt request song song tổng dùng thật có thể lên khoảng 3 × 1,1T trước khi settle chạy. Trade-off của D20 ghi 'có thể vượt chặn cứng 1,1T một chút', thấp hơn giới hạn thật. AC-10 đòi '20 request song song không làm tổng token thực dùng vượt 110.000'. Admission toàn cục max_inflight = 4096 và không có giới hạn đồng thời theo tenant.",
       "attack_scenario": [
-        "Destroy lần đầu lỗi do sub không khớp hoặc không truy cập được EKS API",
-        "Owner nới trust thành repo:*/wildcard hoặc mở endpoint EKS ra mọi nguồn để reaper chạy",
-        "Bất kỳ workflow/nhánh nào trong repo (hoặc một action bị chiếm trên nhánh phụ) assume được role có quyền xoá",
-        "Hoặc reaper kẹt, tài nguyên sống quá TTL làm vượt ngân sách"
+        "Đầu kỳ, tenant (T = 100.000) chuẩn bị prompt khoảng 25 KB gồm ký tự mỗi byte một token, max_tokens = 1.",
+        "Gửi 13 request song song: mỗi request được ước lượng ≈ 8.400 token, tổng ≈ 109.000 ≤ 110.000 nên reserve.lua cho cả 13 qua.",
+        "Backend (ngữ cảnh 32k) xử lý ≈ 25.000 token prompt mỗi request; tổng thật ≈ 325.000 token, gần 3 lần chặn cứng.",
+        "Chỉ đến lúc settle used mới vượt 1,1T và các request sau mới bị hard cap; phần vượt đã tiêu tài nguyên GPU."
       ],
       "evidence": [
-        {
-          "kind": "doc",
-          "ref": "tl-decision D15/A description (trust, quyền delete theo aws:ResourceTag/project=lgw, ArgoCD qua Helm provider trong session)"
-        },
-        {
-          "kind": "doc",
-          "ref": "tl-decision D11/A ('endpoint API công khai giới hạn CIDR của Owner')"
-        },
-        {
-          "kind": "inference",
-          "ref": "Tài liệu GitHub 'About security hardening with OpenID Connect': job có environment thì sub = repo:ORG/REPO:environment:NAME",
-          "note": "Chưa truy cập URL trong phiên"
-        },
-        {
-          "kind": "doc",
-          "ref": "T-24 stop_and_ask 'Phải nới quyền role destroy ra ngoài điều kiện tag' (điểm tốt, nhưng chưa phủ trust/endpoint)"
-        }
+        { "kind": "doc", "ref": "tl-decision v3 D20/A description + accepted_tradeoff; T-29 scope_in[1]", "note": "ceil(byte/k) + 4 × message, k = 3; 'vượt chặn cứng 1,1T một chút'" },
+        { "kind": "doc", "ref": "po-decision AC-10 (then), BR-11", "note": "20 request song song không vượt 110.000; chặn cứng 1,1T" },
+        { "kind": "repo", "ref": "config/examples/gateway.compose.yaml (admission.max_inflight: 4096); config.go:192-193 (default_max_tokens 1024)" },
+        { "kind": "repo", "ref": "README.md mục 'Token counting fallback'; tl-decision current_state tokenizer", "note": "Tokenizer D3 khớp tuyệt đối, khoảng 0,8 ms cho 1.202 token: dùng được cho riêng request gần trần" }
       ],
-      "recommendation": "Sửa D15/A: trust dùng 'token.actions.githubusercontent.com:sub = repo:<o>/<r>:environment:aws-session' + aud sts.amazonaws.com, environment aws-session có deployment branch rule chỉ main và required reviewer khi chạy tay; hoặc tuỳ biến OIDC sub template (include_claim_keys repo, context, ref). Thêm quyền s3:GetObject/PutObject/DeleteObject chỉ trên prefix state của session + lockfile. Chọn đường destroy không cần K8s API: tách ArgoCD/Helm ra stack/bước riêng, gỡ khỏi state (terraform state rm) trước destroy; hoặc reaper xoá bằng AWS API theo tag (nodegroup → cluster → LB/ENI/EBS) rồi chạy check-clean. Thêm explicit Deny cho ARN bootstrap (state bucket, OIDC provider, các role, Budgets, Lambda watchdog) và dùng tag phân biệt stack=session. Bổ sung stop_and_ask cho T-24: 'cần wildcard sub hoặc mở endpoint EKS ra 0.0.0.0/0'.",
-      "extra_cost": {
-        "time": "3–5 h Owner (IAM + thử buổi TTL 20 phút), AI 1–2 h",
-        "budget": "≈0,5–1 USD cho 1–2 buổi thử ngắn",
-        "resources": "Owner (tài khoản AWS), AI scaffold",
-        "basis": "Ramp TTL 20 phút đã có trong D15 switch"
-      },
-      "affects": [
-        "D15",
-        "D11",
-        "T-24",
-        "AC-50",
-        "BR-21"
-      ],
-      "blocking": false
+      "recommendation": "Sửa D20 (giữ A cho trường hợp xa trần): Go tính cận trên U = số byte nội dung + overhead template + max_tokens. Nếu used + reserved + U ≤ 1,1T thì giữ chỗ U (an toàn tuyệt đối, phần thừa hoàn ≤ 1 s theo AC-53). Nếu không vừa (gần trần) thì đếm prompt bằng tokenizer D3 rồi giữ chỗ chính xác, nhờ đó AC-10 'prompt 500 + 4.000 khi còn 5.000' vẫn đạt. Cách thay thế rẻ hơn: giữ A và ghi giới hạn thật (≈ 3 × 1,1T mỗi đợt) vào trade-off cùng README. T-32 thêm test AC-10 với prompt 1 byte/token. Metric reservation_estimate_ratio đặt cảnh báo khi > 1.",
+      "extra_cost": { "time": "AI 2–3 h (T-29 + test T-32); Owner 0,5 h review", "budget": "0 USD", "resources": "AI, Owner", "basis": "Một nhánh trong estimate.go, một lần gọi tokenizer có sẵn, 1–2 test; Lua không đổi vì Go truyền số đã chọn" },
+      "affects": ["D20", "D19", "T-29", "T-32", "AC-10", "BR-11"],
+      "blocking": false,
+      "hypothesis": false
     },
     {
-      "id": "S-3",
-      "title": "Append-only của ledger chưa tách quyền sở hữu bảng; chưa có role cho backfill/reverse",
-      "severity": "Medium",
-      "category": "Data integrity / Least privilege (OWASP A01, ASVS V1.4)",
-      "attacker": "Nội bộ hoặc dịch vụ bị chiếm (consumer, reconcile) có DSN billing",
-      "confidence": {
-        "score": 75,
-        "reason": "D4/A và D7/A chỉ nêu REVOKE + trigger và ba role; không nhắc owner/migration role; thao tác ghi của reconcile không có role."
-      },
-      "argument": "D7/A dựa vào 'REVOKE UPDATE/DELETE/TRUNCATE + trigger chặn sửa'. Trong Postgres, owner của bảng có thể GRANT lại quyền cho chính mình, ALTER TABLE ... DISABLE TRIGGER, hoặc DROP. Nếu cmd/migrate và billing_app dùng chung role, hoặc compose dùng superuser postgres (thường gặp khi dựng nhanh), bảo đảm append-only, vốn là luận điểm chính cho Payments, chỉ còn trên giấy. D4/A chỉ có reconcile_ro, trong khi backfill (D6 (6)) ghi request_starts + outbox và 'ledger reverse' ghi giao dịch đảo. Thao tác ghi này chưa có role, nên dễ bị chạy bằng role rộng.",
-      "attack_scenario": [
-        "Lấy DSN của billing_app (hoặc chạy reconcile bằng role owner)",
-        "ALTER TABLE billing.ledger_entries DISABLE TRIGGER ALL; UPDATE số tiền",
-        "Bật lại trigger; đối soát chỉ phát hiện nếu outbox còn bản gốc, còn sửa đồng thời outbox thì không phát hiện"
-      ],
-      "evidence": [
-        {
-          "kind": "doc",
-          "ref": "tl-decision D4/A description (gateway_app, billing_app, reconcile_ro)"
-        },
-        {
-          "kind": "doc",
-          "ref": "tl-decision D7/A description (REVOKE + trigger), D6/A (6) backfill ghi outbox"
-        },
-        {
-          "kind": "doc",
-          "ref": "T-17 quality_gates 'Role ledger không có quyền UPDATE/DELETE' — không có gate về ownership"
-        },
-        {
-          "kind": "command",
-          "ref": "Tìm 'OWNER TO', 'superuser', 'SECURITY DEFINER' trong tl-decision.json → 0 kết quả"
-        }
-      ],
-      "recommendation": "Thêm vào D4/A và T-17: role lgw_owner NOLOGIN sở hữu schema/bảng, cmd/migrate SET ROLE lgw_owner; gateway_app, billing_app, reconcile_ro là NOSUPERUSER, NOCREATEROLE, không có CREATE trên schema; thêm role ops_backfill (INSERT vào gateway.request_starts/outbox, UPDATE cột resolution) và ops_reverse (INSERT giao dịch đảo) hoặc dùng hàm SECURITY DEFINER có search_path cố định. Compose/CNPG không dùng superuser cho ứng dụng. Test âm trong T-17: dưới billing_app, UPDATE/DELETE/TRUNCATE/ALTER TABLE/DISABLE TRIGGER đều lỗi.",
-      "extra_cost": {
-        "time": "2–3 h AI (migration + test âm), Owner 0,5 h review",
-        "budget": "0 USD",
-        "resources": "AI scaffold",
-        "basis": "Chỉ là SQL role/grant + test tích hợp"
-      },
-      "affects": [
-        "D4",
-        "D5",
-        "D7",
-        "T-17",
-        "T-18",
-        "T-19",
-        "AC-51"
-      ],
-      "blocking": false
-    },
-    {
-      "id": "S-4",
-      "title": "Data plane (Kafka, Redis, Postgres) trong cluster/compose không có xác thực, ACL hay NetworkPolicy",
-      "severity": "Medium",
-      "category": "Authentication giữa dịch vụ / Network segmentation",
-      "attacker": "Pod/container bị chiếm trong cùng mạng (vd mock có /admin, Ollama, image bên thứ ba)",
-      "confidence": {
-        "score": 70,
-        "reason": "Kế hoạch không nhắc SCRAM/mTLS/requirepass/NetworkPolicy (0 kết quả); tác động phụ thuộc cách viết consumer ở M3."
-      },
-      "argument": "D8/A (franz-go, Strimzi KRaft), D10/A (redis:8 Sentinel) và D12/A (in-cluster) không định cơ chế xác thực. Bất kỳ workload nào trong cluster đều có thể produce vào usage-events.v1. Consumer sẽ ghi ledger theo event giả: đối soát ba phía phát hiện được vì không có request_starts tương ứng, nhưng chỉ sau khi ledger đã bị ghi. Ngoài ra workload đó có thể đặt lại bucket/quota trên Redis. Trên kind, CNI mặc định (kindnet) không thực thi NetworkPolicy; trên EKS, VPC CNI phải bật network policy.",
-      "attack_scenario": [
-        "Chiếm một pod phụ (hoặc dùng image phụ thuộc bị cài mã)",
-        "Produce event usage giả cho tenant bất kỳ với key mới → consumer ghi giao dịch ledger",
-        "Hoặc DEL các key {tenant} trên Redis để bỏ qua quota",
-        "Báo cáo đối soát ghi nhận lệch nhưng ledger đã bị ghi nhiễu"
-      ],
-      "evidence": [
-        {
-          "kind": "doc",
-          "ref": "tl-decision D8/A, D10/A, D12/A descriptions"
-        },
-        {
-          "kind": "doc",
-          "ref": "T-15, T-17, T-23 quality_gates: không có yêu cầu xác thực dịch vụ"
-        },
-        {
-          "kind": "command",
-          "ref": "Tìm 'SCRAM', 'mTLS', 'requirepass', 'NetworkPolicy' trong tl-decision.json → 0 kết quả"
-        }
-      ],
-      "recommendation": "M3/M6: Strimzi listener authentication scram-sha-512 (hoặc tls) + KafkaUser có ACL (relay: Write/Describe topic; consumer: Read topic + group); compose dùng SASL/PLAIN hoặc ghi rõ là chấp nhận trong local. Redis ACL user riêng cho gateway với quyền chỉ trên lệnh cần dùng, tắt default user. NetworkPolicy default-deny theo namespace, chỉ mở gateway→redis/postgres, relay→kafka, consumer→kafka/postgres; kind dùng Calico để CI kiểm được. Consumer kiểm schema v1 và tenant tồn tại trước khi ghi.",
-      "extra_cost": {
-        "time": "4–7 h (AI scaffold 3–5 h, Owner 1–2 h chỉnh client franz-go/go-redis)",
-        "budget": "0 USD",
-        "resources": "AI + Owner",
-        "basis": "Cấu hình CR Strimzi/Helm + secret; thêm Calico cho kind"
-      },
-      "affects": [
-        "D8",
-        "D10",
-        "D12",
-        "T-15",
-        "T-17",
-        "T-19",
-        "T-23"
-      ],
-      "blocking": false
-    },
-    {
-      "id": "S-5",
-      "title": "Adapter upstream chưa có allowlist header: key của tenant có thể bị chuyển tới backend; credential backend chưa được thiết kế",
-      "severity": "Medium",
-      "category": "Sensitive data exposure / Secrets (OWASP A02/A04)",
-      "attacker": "Bên vận hành backend/máy GPU bên thứ ba, hoặc người đọc log của backend",
-      "confidence": {
-        "score": 70,
-        "reason": "T-05 chỉ nêu 'viết lại request: map model, chèn stream_options'; không nói gỡ Authorization; lỗi kiểu này thường gặp khi clone request. Rủi ro phụ thuộc cách cài đặt."
-      },
-      "argument": "Gateway là trust boundary giữa tenant và backend. Nếu request upstream được tạo bằng cách clone header (thường gặp với http.Request.Clone/ReverseProxy), header Authorization: Bearer <key tenant> và Idempotency-Key sẽ tới vLLM/Ollama/NIM, kể cả máy GPU thuê ở M5. Ở đó key có thể bị ghi log hoặc lộ ra bên thứ ba. Kế hoạch cũng không nêu cách gateway xác thực tới backend (vLLM --api-key, NIM) và nơi lưu credential này. T-05 'chuyển nguyên 4xx của backend' có thể lộ đường dẫn model hoặc chi tiết nội bộ.",
-      "attack_scenario": [
-        "Tenant gọi gateway với key của mình",
-        "Gateway clone header, gửi Authorization tới vLLM trên máy GPU thuê",
-        "Log của backend hoặc bên cho thuê GPU lưu key → key bị dùng lại để gọi gateway"
-      ],
-      "evidence": [
-        {
-          "kind": "doc",
-          "ref": "tl-decision T-05 scope_in ('Viết lại request: map model, chèn stream_options.include_usage=true'; 'chuyển nguyên 4xx của backend')"
-        },
-        {
-          "kind": "command",
-          "ref": "Tìm 'Authorization' trong tl-decision.json → 0 kết quả"
-        }
-      ],
-      "recommendation": "T-05 thêm quality gate: request upstream dựng mới từ allowlist (Content-Type, Accept, traceparent/tracestate), không mang Authorization/Idempotency-Key/Cookie của client; gắn credential backend riêng từ config/Secret (backends[].api_key_env). Test tích hợp: mock ghi lại header nhận được và khẳng định không có key tenant. Lọc lỗi 4xx của backend chỉ giữ type/code/message ngắn.",
-      "extra_cost": {
-        "time": "1–2 h AI",
-        "budget": "0 USD",
-        "resources": "AI",
-        "basis": "Một hàm build request + một test"
-      },
-      "affects": [
-        "D2",
-        "T-04",
-        "T-05",
-        "AC-36"
-      ],
-      "blocking": false
-    },
-    {
-      "id": "S-6",
-      "title": "/metrics, /readyz chung ServeMux và cổng với API công khai",
+      "id": "S-17",
+      "title": "Chế độ suy giảm: mỗi replica cho dùng toàn bộ phần quota còn lại, tổng có thể tới N lần, và không ghi lại số token đã phục vụ để đối soát",
       "severity": "Low",
-      "category": "Information disclosure / Security misconfiguration",
-      "attacker": "Bên ngoài khi gateway được expose (S-1)",
-      "confidence": {
-        "score": 80,
-        "reason": "T-03 scope_in liệt kê rõ các route trên cùng ServeMux."
-      },
-      "argument": "T-03: 'ServeMux: POST /v1/chat/completions, GET /v1/models, /healthz, /readyz, /metrics'. Khi Service/NLB trỏ vào cổng này, metrics (backend, circuit_state, inflight, mã lỗi) và readiness lộ ra không cần xác thực, giúp kẻ tấn công chọn thời điểm gây quá tải. Sửa ở M1 rẻ hơn sửa sau khi Helm đã cố định cổng.",
+      "category": "Business logic · resilience",
+      "attacker": "Tenant hợp lệ (dễ khai thác hơn khi kết hợp S-15)",
+      "confidence": { "score": 80, "reason": "Mô tả trong D21/A và T-33 rõ: 'ảnh chụp used/T + phần dùng cục bộ' mà không chia N. Owner chấp nhận không ghi bù (Q8), nhưng câu hỏi Q8 không nêu hệ số N." },
+      "argument": "Bucket rate cục bộ đã chia N (limit/N), còn quota thì không: mỗi replica tự cho dùng tới 1,1T − used_snapshot. Với 3 replica, một tenant gần trần có thể dùng tới 3 lần phần còn lại trong lúc mất Redis. Không ghi bù là đã được chấp nhận, nhưng kế hoạch cũng không ghi số token đã phục vụ khi suy giảm theo tenant, nên đối soát M3 phải tự suy lại từ ledger.",
       "attack_scenario": [
-        "GET /metrics qua NLB",
-        "Đọc circuit_state, inflight để biết backend đang yếu",
-        "Dồn tải đúng lúc để gây 503 hàng loạt"
+        "Redis mất (hoặc tenant tự kích hoạt bằng S-15).",
+        "Tenant còn 10.000 token tới chặn cứng, gửi request phân tán đều qua HAProxy (balance random) tới 3 replica.",
+        "Mỗi replica cho tới 10.000 token theo ảnh chụp, tổng khoảng 30.000; khi Redis về, used không được cộng bù."
       ],
       "evidence": [
-        {
-          "kind": "doc",
-          "ref": "tl-decision T-03 scope_in (ServeMux có /metrics)"
-        },
-        {
-          "kind": "doc",
-          "ref": "D9/A 'Metrics trên /metrics'"
-        }
+        { "kind": "doc", "ref": "tl-decision v3 D21/A description; T-33 scope_in[2]; Q8 (Owner chấp nhận)" },
+        { "kind": "doc", "ref": "po-decision BR-13", "note": "Limiter cục bộ = giới hạn / N; quota kiểm lại qua đối soát" }
       ],
-      "recommendation": "T-03: tách listener vận hành (vd :9090 cho /metrics, /healthz, /readyz, pprof sau này) khỏi listener API; Helm chỉ expose cổng API qua Service LoadBalancer; compose bind 127.0.0.1. Thêm test: GET /metrics trên cổng API trả 404.",
-      "extra_cost": {
-        "time": "0,5–1 h AI",
-        "budget": "0 USD",
-        "resources": "AI",
-        "basis": "Thêm một http.Server"
-      },
-      "affects": [
-        "D9",
-        "T-03",
-        "T-10",
-        "T-23"
-      ],
-      "blocking": false
+      "recommendation": "T-33: phần còn lại của quota cục bộ mỗi replica = max(0, 1,1T − used − reserved)/N theo ảnh chụp (đồng bộ với cách chia của bucket). Thêm counter limiter_degraded_tokens_total{tenant} (tenant cấu hình tĩnh, cardinality nhỏ) và log INFO khi thoát degraded kèm tổng token mỗi tenant, để đối soát M3 có số đối chiếu. Hỏi Owner ở Q6 nếu muốn giữ nguyên.",
+      "extra_cost": { "time": "Owner 1 h (T-33)", "budget": "0 USD", "resources": "Owner", "basis": "Một phép chia và một counter trong mã degraded đã có kế hoạch" },
+      "affects": ["D21", "T-33", "BR-13", "AC-12"],
+      "blocking": false,
+      "hypothesis": false
     },
     {
-      "id": "S-7",
-      "title": "Chưa có read deadline cho body và đang tin traceparent của client (sampler parentbased)",
+      "id": "S-18",
+      "title": "Nạp lại nóng tenant/key: chưa kiểm hash trùng giữa các tenant, và thu hồi key thất bại trong im lặng khi file lỗi",
       "severity": "Low",
-      "category": "Resource exhaustion (OWASP API4)",
-      "attacker": "Tenant hợp lệ hoặc người giữ key demo",
-      "confidence": {
-        "score": 70,
-        "reason": "T-03 nêu ReadHeaderTimeout 5 s, không có WriteTimeout toàn cục, không nói ReadTimeout/SetReadDeadline cho body; D9 dùng parentbased_traceidratio."
-      },
-      "argument": "Body đọc sau auth nhưng không có deadline: một tenant có thể gửi 1 MB nhỏ giọt trên nhiều kết nối, giữ goroutine. Kế hoạch chưa nêu admission (T-09) được lấy trước hay sau khi đọc body. Ở M1 limiter là noop. parentbased_traceidratio làm theo cờ sampled trong traceparent của client, nên client có thể ép trace 100% và vượt ratio 0,1 khi đo tải, làm sai M-1 và tăng tải Collector.",
+      "category": "Broken authentication / truy cập chéo tenant · cấu hình",
+      "attacker": "Nội bộ (lỗi operator khi xoay key) và người giữ key đã lộ",
+      "confidence": { "score": 82, "reason": "Đã đọc mã: validate không kiểm trùng, vòng auth lấy tenant khớp cuối cùng. D23/A ghi rõ 'lỗi thì giữ snapshot cũ'." },
+      "argument": "config.go:247-253 chỉ kiểm id và định dạng hex. middleware.go:146-150 duyệt hết danh sách và gán tenant khớp cuối cùng. D23 đổi sang map sha256 → tenant, nên bản sau sẽ ghi đè bản trước. Có nhiều key mỗi tenant và xoay key bằng cách sửa YAML làm tăng khả năng dán nhầm hash. Ngoài ra, khi operator xoá hash của key đã lộ mà file có lỗi ở chỗ khác, poller giữ snapshot cũ (vẫn còn key lộ); dấu hiệu duy nhất là metric hoặc log ERROR. -hash-key nhận key qua argv, nên key lọt vào lịch sử shell và danh sách tiến trình.",
       "attack_scenario": [
-        "Mở N kết nối, gửi header hợp lệ rồi body 1 byte/giây",
-        "Chiếm slot inflight làm request khác nhận 503 overloaded",
-        "Hoặc gửi traceparent ...-01 cho mọi request để ép trace toàn bộ"
+        "Operator thêm key mới cho tenant B nhưng dán hash của tenant A; reload thành công.",
+        "Request của A được gán cho B: quota, usage, billing của B bị trừ; A thấy x-quota-* của B.",
+        "Trường hợp khác: key của C bị lộ, operator xoá hash nhưng thụt lề sai ở dòng khác; reload lỗi, snapshot cũ còn key, kẻ giữ key tiếp tục gọi được."
       ],
       "evidence": [
-        {
-          "kind": "doc",
-          "ref": "tl-decision T-03 scope_in (ReadHeaderTimeout 5 s, IdleTimeout 120 s, không WriteTimeout toàn cục)"
-        },
-        {
-          "kind": "doc",
-          "ref": "tl-decision D9/A, T-10 (sampler parentbased_traceidratio, lan truyền traceparent)"
-        }
+        { "kind": "repo", "ref": "src/contexts/llm_gateway/config/config.go:247-253", "note": "Không kiểm trùng key_sha256" },
+        { "kind": "repo", "ref": "src/contexts/llm_gateway/internal/httpapi/middleware.go:144-150", "note": "Vòng lặp lấy tenant khớp cuối" },
+        { "kind": "doc", "ref": "tl-decision v3 D23/A description; T-28 done_when, quality_gates", "note": "'lỗi thì giữ snapshot cũ'; gate không có kiểm trùng" },
+        { "kind": "repo", "ref": "cmd/gateway/main.go:20,27-29", "note": "-hash-key nhận key qua tham số dòng lệnh" }
       ],
-      "recommendation": "T-03: http.ResponseController.SetReadDeadline cho giai đoạn đọc body (vd 10–15 s), MaxHeaderBytes, lấy slot admission sau khi parse xong; test body nhỏ giọt bị cắt. T-10: otelhttp.WithPublicEndpoint() (hoặc tự quyết định sampling ở root) cho listener công khai, chỉ link trace của client.",
-      "extra_cost": {
-        "time": "1–1,5 h AI",
-        "budget": "0 USD",
-        "resources": "AI",
-        "basis": "Cấu hình + 2 test"
-      },
-      "affects": [
-        "D2",
-        "D9",
-        "T-03",
-        "T-09",
-        "T-10",
-        "M-1"
-      ],
-      "blocking": false
+      "recommendation": "T-15/T-28: Validate (dùng chung cho khởi động và ParseReloadable) loại cả file khi một sha256 xuất hiện ở hơn một chỗ (key_sha256 và keys[] của mọi tenant); test riêng cho trường hợp này. Kiểm tenant id theo [a-z0-9_-]+ để hash tag {t:<id>} không bị phá. README/runbook thu hồi key: sau khi sửa file phải thấy config_snapshot_generation tăng và key bị thu hồi trả 401 (lệnh curl mẫu). Thêm 'gateway -check-config <file>' (tuỳ chọn). -hash-key '-' đọc từ stdin.",
+      "extra_cost": { "time": "AI 1–1,5 h", "budget": "0 USD", "resources": "AI", "basis": "Một vòng map trong Validate, 2 test, vài dòng runbook" },
+      "affects": ["D23", "T-15", "T-28"],
+      "blocking": false,
+      "hypothesis": false
     },
     {
-      "id": "S-8",
-      "title": "Lệnh operator (backfill, reverse, xoá cache) không có xác thực; operator_id do người chạy tự khai",
+      "id": "S-19",
+      "title": "Thiết kế ACL Redis/Sentinel (D24/A) chưa tính việc Redis kiểm ACL cho lệnh trong script, chưa giới hạn quyền gateway trên Sentinel, và cho phép chạy không AUTH",
       "severity": "Low",
-      "category": "Repudiation / Audit trail",
-      "attacker": "Nội bộ (ai có quyền truy cập DB/cluster)",
-      "confidence": {
-        "score": 75,
-        "reason": "biz-tech-bridge IO-8 ghi nguồn operator_id là '? (xác thực operator nằm ngoài phạm vi)'."
-      },
-      "argument": "Báo cáo Payments dựa vào việc truy được ai đã bù/miễn tiền (PC-2). operator_id lại là chuỗi tự nhập nên ai cũng ghi được tên người khác, và giao dịch backfill tạo tiền theo số token nhập tay. Với dự án một người, rủi ro thấp, nhưng design doc cần ghi rõ giới hạn này.",
+      "category": "Least privilege · cấu hình bảo mật",
+      "attacker": "Kẻ đã chiếm gateway hoặc lấy được gateway.pass; nội bộ (nới ACL để chạy được)",
+      "confidence": { "score": 76, "reason": "Danh sách ACL và test đã đọc trong T-30. Việc Redis kiểm ACL cho redis.call trong script dựa trên tài liệu ACL của Redis, chưa tra lại trong phiên này." },
+      "argument": "User gateway chỉ có ~{t:* +evalsha +eval +script|load +ping. Redis (6+/7+) kiểm ACL cho từng lệnh mà script gọi, nên rate/reserve/settle.lua (HGET/HSET/HINCRBY/ZADD/ZREM/PEXPIRE…) sẽ gặp NOPERM. T-16 (Owner) không được sửa deploy/compose; stop_and_ask của T-30 chỉ nói tới 'lệnh go-redis'. Lối thoát dễ nhất là nới thành +@all, khi đó EVAL chạy được mọi lệnh. Test T-30 chỉ kiểm FLUSHALL gọi trực tiếp, không kiểm qua EVAL. Gateway đăng nhập Sentinel bằng requirepass (user default của Sentinel, đủ quyền SENTINEL SET/MONITOR/FAILOVER). Switch 'password_file rỗng → không AUTH' không bị chặn ngoài test đơn vị.",
       "attack_scenario": [
-        "Người có DSN chạy reconcile --backfill với --tokens tuỳ ý và operator_id giả",
-        "Ledger ghi giao dịch hợp lệ về mặt kỹ thuật, không truy được người thật"
+        "T-16 chạy script thật: NOPERM; người làm nới ACL gateway thành allcommands để qua test.",
+        "Kẻ lấy được gateway.pass (hoặc RCE trong gateway) gọi EVAL \"return redis.call('FLUSHALL')\" hoặc CONFIG SET: xoá quota mọi tenant hoặc đổi cấu hình Redis.",
+        "Hoặc dùng mật khẩu Sentinel gọi SENTINEL SET/MONITOR để trỏ master sang host khác, chuyển hướng ghi của gateway."
       ],
       "evidence": [
-        {
-          "kind": "doc",
-          "ref": "biz-tech-bridge io_contracts[7].inputs[4] (operator_id, source '? xác thực operator nằm ngoài phạm vi')"
-        },
-        {
-          "kind": "doc",
-          "ref": "tl-decision D6/A (6) backfill ghi operator, reason"
-        }
+        { "kind": "doc", "ref": "tl-decision v3 D24/A description; T-30 scope_in[3], done_when[1], stop_and_ask[0]; T-16 allowed_paths", "note": "ACL chỉ có lệnh EVAL*; test FLUSHALL trực tiếp; T-16 không được sửa deploy/compose" },
+        { "kind": "doc", "ref": "tl-decision v3 D24/A switch", "note": "password_file rỗng → không AUTH" },
+        { "kind": "inference", "ref": "Tài liệu Redis ACL: lệnh gọi từ script được kiểm theo quyền của user gọi EVAL (Redis 7 có redis.acl_check_cmd)", "note": "Kiến thức nền, chưa tra trong phiên" }
       ],
-      "recommendation": "Ghi kèm session_user của DB (role ops_* ở S-3) và danh tính hệ thống (OS user/hostname) vào bản ghi backfill/reversal, bên cạnh operator_id tự khai; bắt buộc --reason; giới hạn --tokens theo max_tokens đã giữ chỗ của request gốc; ghi giới hạn này vào design doc (mục bảo mật).",
-      "extra_cost": {
-        "time": "1–2 h Owner (thuộc T-18/T-19)",
-        "budget": "0 USD",
-        "resources": "Owner",
-        "basis": "Thêm cột + kiểm tham số"
-      },
-      "affects": [
-        "D6",
-        "D7",
-        "T-18",
-        "T-19",
-        "AC-47",
-        "AC-51"
-      ],
-      "blocking": false
+      "recommendation": "T-30: ACL gateway = resetkeys ~{t:* -@all +evalsha +eval +script|load +ping cộng đúng các lệnh mà ba script dùng (ghi trong runbook kèm lý do); T-16 bổ sung lệnh bằng cách quay về T-30 hoặc thêm users.acl template vào allowed_paths kèm review. Test: EVAL gọi FLUSHALL và CONFIG SET → NOPERM; EVAL chạm khoá 'x' (ngoài {t:*) → NOPERM; script thật → OK. Sentinel: user riêng cho gateway chỉ có sentinel|get-master-addr-by-name, sentinel|sentinels, sentinel|replicas, subscribe/psubscribe trên kênh sự kiện, ping; user default của Sentinel tắt hoặc có mật khẩu khác. Validate: limiter_impl = redis mà password_file rỗng thì lỗi khởi động, trừ khi limiter.redis.insecure_no_auth = true (chỉ dùng trong test). stop_and_ask của T-30 và T-16: mọi lần nới ACL.",
+      "extra_cost": { "time": "AI 1,5–2,5 h (T-30 ACL + 3 test + runbook); Owner 0,5 h", "budget": "0 USD", "resources": "AI, Owner", "basis": "Sửa file ACL sinh trong init, thêm test tích hợp đã có khung" },
+      "affects": ["D24", "T-30", "T-16", "T-15"],
+      "blocking": false,
+      "hypothesis": false
     },
     {
-      "id": "S-9",
-      "title": "Thông tin đăng nhập demo và vòng đời API key tĩnh chưa được thiết kế",
+      "id": "S-20",
+      "title": "Image bên thứ ba mới (redis, haproxy) trong compose và service CI không được kiểm ghim tự động, không có cập nhật hay quét CVE; Redis có EVAL nên lỗ hổng Lua liên quan trực tiếp",
       "severity": "Low",
-      "category": "Secrets & configuration",
-      "attacker": "Bên ngoài đọc repo công khai",
-      "confidence": {
-        "score": 70,
-        "reason": "AC-27 (một lệnh, chỉ có Docker + git) buộc phải có giá trị mặc định đã commit; T-11 lại có gate 'Không secret trong compose'. Hai yêu cầu này mâu thuẫn và kế hoạch chưa giải."
-      },
-      "argument": "Demo một lệnh cần key tenant demo và mật khẩu Postgres/Redis có sẵn trong compose/config/examples. Như vậy sẽ xung đột với T-11 QG và cổng Trivy secret, hoặc phải tắt cổng một cách ngầm. Nguy cơ chính là các giá trị này bị dùng lại ở Helm values cho AWS. Kế hoạch cũng không có quy trình sinh key (entropy, định dạng), xoay hay thu hồi key cho tenant cấu hình tĩnh. SHA-256 không salt đủ an toàn nếu key ngẫu nhiên ≥128 bit.",
+      "category": "Chuỗi cung ứng (NIST SSDF PW.4, PS.3) · OWASP A06",
+      "attacker": "Chuỗi cung ứng; kẻ đã có quyền EVAL",
+      "confidence": { "score": 75, "reason": "Phần repo đã kiểm: check_pins.py chỉ đọc 'uses:'; Dependabot docker chỉ phủ cmd/*; security.yml chỉ chạy trivy fs/config. Số phiên bản sửa CVE Lua của Redis (8.2.2, 10/2025) lấy từ hiểu biết, chưa tra trong phiên." },
+      "argument": "T-30 và T-32 có gate 'image ghim digest', nhưng chỉ kiểm bằng mắt. tools/ci/check_pins.py chỉ đọc dòng uses:. Dependabot docker chỉ theo dõi /cmd/gateway và /cmd/mockbackend. security.yml chạy trivy fs và config, không quét image bên thứ ba. Một digest Redis cũ, ghim một lần, sẽ giữ nguyên lỗ hổng mãi. Gateway có quyền EVAL, nên họ lỗ hổng Lua sandbox của Redis (CVE-2025-49844 và các CVE cùng đợt) cho phép RCE từ user đã xác thực.",
       "attack_scenario": [
-        "Đọc key demo hoặc mật khẩu DB trong repo",
-        "Thử chúng trên endpoint AWS của buổi demo (nếu values dùng lại)"
+        "T-30 ghim redis:8.x ở một digest trước bản vá Lua.",
+        "Kẻ có gateway.pass (hoặc RCE trong gateway) gửi script Lua khai thác lỗ hổng: chạy mã trong container Redis, đọc volume chứa mật khẩu ops/replica.",
+        "Không job nào báo vì image không được quét và Dependabot không theo dõi deploy/compose."
       ],
       "evidence": [
-        {
-          "kind": "doc",
-          "ref": "po-decision AC-27; tl-decision T-11 quality_gates; T-02 (config tenants với key hash sha256)"
-        }
+        { "kind": "repo", "ref": "tools/ci/check_pins.py:15-30", "note": "Regex USES chỉ bắt 'uses:'" },
+        { "kind": "repo", "ref": ".github/dependabot.yml", "note": "docker chỉ có /cmd/gateway, /cmd/mockbackend" },
+        { "kind": "repo", "ref": ".github/workflows/security.yml (job trivy)", "note": "trivy fs + trivy config; không có trivy image" },
+        { "kind": "doc", "ref": "tl-decision v3 T-30 quality_gates[0], T-32 quality_gates[2], D24/A (+eval)" },
+        { "kind": "inference", "ref": "Redis security advisory 10/2025: CVE-2025-49844, CVE-2025-46817, CVE-2025-46818, CVE-2025-46819, sửa ở 8.2.2", "note": "Chưa tra trong phiên" }
       ],
-      "recommendation": "Key demo có tiền tố rõ (vd lgw_demo_), chỉ nằm trong profile demo; gateway từ chối key có tiền tố demo khi env=aws. Ngoại lệ Trivy cho đúng file đó có expired_at. Helm/CNPG sinh Secret ngẫu nhiên (CNPG tự sinh). tools/keygen tạo key ≥128 bit và in hash. Cấu hình cho phép nhiều hash mỗi tenant + hot reload để xoay key.",
-      "extra_cost": {
-        "time": "1–2 h AI",
-        "budget": "0 USD",
-        "resources": "AI",
-        "basis": "Công cụ nhỏ + quy tắc cấu hình"
-      },
-      "affects": [
-        "T-02",
-        "T-11",
-        "T-15",
-        "T-20",
-        "T-23",
-        "AC-27"
-      ],
-      "blocking": false
+      "recommendation": "T-30: chọn bản vá mới nhất của redis 8.x (tối thiểu 8.2.2) và haproxy 3.x, ghi phiên bản kèm digest trong comment. T-32 (hoặc mở rộng T-13): check_pins.py kiểm thêm 'image:' trong .github/workflows/*.yml (services/container) và deploy/compose/*.yaml phải có @sha256, kèm test trong tools/ci. security.yml thêm bước trivy image cho các image ghim trong compose (HIGH/CRITICAL, ngoại lệ theo .trivyignore có hạn), hoặc thêm Dependabot cho thư mục deploy/compose.",
+      "extra_cost": { "time": "AI 1–2 h", "budget": "0 USD (phút Actions trong hạn mức miễn phí của repo công khai)", "resources": "AI, Owner review", "basis": "Mở rộng một regex + test có sẵn; thêm một bước trivy dùng binary đã ghim checksum" },
+      "affects": ["D10", "D14", "D24", "T-30", "T-32", "T-13"],
+      "blocking": false,
+      "hypothesis": false
     },
     {
-      "id": "S-10",
-      "title": "Artefact model và tokenizer chưa ghim revision/checksum; CI chưa có govulncheck",
-      "severity": "Low",
-      "category": "Supply chain",
-      "attacker": "Chuỗi cung ứng (HF Hub, registry Ollama, image NIM/embedding)",
-      "confidence": {
-        "score": 70,
-        "reason": "T-06 chỉ hỏi 'commit hay tải lúc build'; tag qwen2.5:0.5b không phải digest; không có từ govulncheck trong kế hoạch."
-      },
-      "argument": "Action, Trivy và image đã được ghim tốt (D14). tokenizer.json lấy từ HF, model Ollama kéo theo tag và model embedding (M4) chưa được ghim. Nếu nguồn bị đổi, số token bị lệch, tức là sai tiền, hoặc có thể chạy nội dung lạ trong bước build. Trivy fs phát hiện CVE theo version, còn govulncheck lọc theo đường gọi thực tế cho Go.",
-      "attack_scenario": [
-        "Revision tokenizer trên HF bị thay",
-        "Build tải bản mới, số token tự đếm sai, ảnh hưởng tiền (AC-41b)"
-      ],
-      "evidence": [
-        {
-          "kind": "doc",
-          "ref": "tl-decision T-06 stop_and_ask, D10/A (init kéo qwen2.5:0.5b), D17/A (embedding chọn ở M4)"
-        },
-        {
-          "kind": "command",
-          "ref": "Tìm 'govulncheck' trong tl-decision.json → 0 kết quả"
-        }
-      ],
-      "recommendation": "Ghim revision commit của HF + sha256 của tokenizer.json, kiểm checksum trong build/test; model Ollama kiểm digest sau pull; image NIM/embedding ghim digest. T-13 thêm job govulncheck ./... (cài từ go install có version ghim).",
-      "extra_cost": {
-        "time": "1 h AI",
-        "budget": "0 USD",
-        "resources": "AI",
-        "basis": "Thêm checksum + một job CI"
-      },
-      "affects": [
-        "D3",
-        "D14",
-        "D17",
-        "T-06",
-        "T-13",
-        "T-22"
-      ],
-      "blocking": false
-    },
-    {
-      "id": "S-11",
-      "title": "Các job cần token ghi (commit digest vào main, push nhánh perf-data) chưa được giới hạn quyền",
-      "severity": "Low",
-      "category": "CI/CD security (least privilege)",
-      "attacker": "Chuỗi cung ứng (dependency bench/build bị chiếm chạy trong job có quyền ghi)",
-      "confidence": {
-        "score": 65,
-        "reason": "T-25 và D16/A nêu hành vi ghi, nhưng không nói permissions và ngoại lệ branch protection."
-      },
-      "argument": "T-13 đặt mặc định contents: read, tốt. Tuy vậy T-25 'commit cập nhật digest trong values sau push' cần ghi vào main, nghĩa là bỏ qua branch protection mà T-13 dự định bật, trong khi ArgoCD lại triển khai theo main. Nightly (D16/A) push nhánh perf-data trong cùng job chạy harness Python có dependency bên ngoài. Nếu cùng job có contents: write, dependency bị chiếm có thể ghi vào repo.",
-      "attack_scenario": [
-        "Gói pip của harness bị chiếm chạy trong job nightly có contents: write",
-        "Đẩy commit vào main hoặc sửa values Helm → ArgoCD triển khai image lạ"
-      ],
-      "evidence": [
-        {
-          "kind": "doc",
-          "ref": "tl-decision T-25 scope_in, D16/A description (nhánh orphan perf-data), T-13 scope_in (permissions mặc định contents: read)"
-        },
-        {
-          "kind": "command",
-          "ref": "Tìm 'contents: write' trong tl-decision.json → 0 kết quả"
-        }
-      ],
-      "recommendation": "Tách job: job bench/build chạy contents: read, xuất artifact; job publish nhỏ (không cài dependency) có contents: write chỉ push perf-data. Cập nhật digest bằng PR (GitHub App hoặc ArgoCD Image Updater write-back vào nhánh riêng), không bypass protection của main. check_pins.py kiểm thêm permissions theo job.",
-      "extra_cost": {
-        "time": "1–2 h AI",
-        "budget": "0 USD",
-        "resources": "AI",
-        "basis": "Cấu trúc lại workflow"
-      },
-      "affects": [
-        "D13",
-        "D14",
-        "D16",
-        "T-13",
-        "T-21",
-        "T-25"
-      ],
-      "blocking": false
-    },
-    {
-      "id": "S-12",
-      "title": "Buổi GPU thuê: endpoint vLLM/NIM và NGC key trên máy bên thứ ba chưa có yêu cầu bảo mật",
-      "severity": "Low",
-      "category": "Hạ tầng bên thứ ba / Cost abuse",
-      "attacker": "Bên ngoài quét cổng; nhà cung cấp GPU",
-      "hypothesis": true,
-      "confidence": {
-        "score": 50,
-        "reason": "T-21 chỉ có 'Runbook buổi GPU + sổ chi phí'; nhà cung cấp và cách expose chưa chọn. Đây là giả thuyết, áp trần 50."
-      },
-      "argument": "vLLM mặc định không có xác thực. Nếu mở cổng ra Internet để harness/nightly gọi, người lạ có thể dùng GPU đang tính tiền. NGC API key để kéo NIM nằm trên máy thuê.",
-      "attack_scenario": [
-        "Quét thấy cổng 8000 của vLLM trên IP GPU thuê",
-        "Gọi tự do trong suốt buổi, làm sai số đo và tốn tiền"
-      ],
-      "evidence": [
-        {
-          "kind": "doc",
-          "ref": "tl-decision T-21 scope_in, stop_and_ask (chỉ về giá)"
-        }
-      ],
-      "recommendation": "Runbook T-21: vLLM chạy với --api-key ngẫu nhiên mỗi buổi; chỉ truy cập qua SSH tunnel hoặc firewall chỉ cho IP của Owner/runner; NGC key loại personal, hạn ngắn, thu hồi sau buổi; tắt máy theo TTL.",
-      "extra_cost": {
-        "time": "0,5–1 h",
-        "budget": "0 USD",
-        "resources": "Owner",
-        "basis": "Checklist runbook"
-      },
-      "affects": [
-        "T-21",
-        "M-5"
-      ],
-      "blocking": false
-    },
-    {
-      "id": "S-13",
-      "title": "Dữ liệu nhạy cảm lúc lưu: cache prompt 7 ngày, EBS, dữ liệu bench/báo cáo đối soát commit công khai",
-      "severity": "Low",
-      "category": "Data protection / Privacy",
-      "attacker": "Bên ngoài đọc repo công khai; người có quyền truy cập volume",
-      "confidence": {
-        "score": 60,
-        "reason": "Dữ liệu là giả lập; kế hoạch không nêu mã hoá EBS/StorageClass và không có quy tắc chỉ dùng prompt tổng hợp trong dữ liệu commit."
-      },
-      "argument": "BR-8 yêu cầu commit dữ liệu thô; D7 lưu báo cáo đối soát dưới reports/. Nếu harness hoặc bộ đánh giá cache (M4, ≥500 cặp) dùng prompt có nguồn ngoài hoặc dữ liệu cá nhân thì sẽ thành công khai. Volume pgvector giữ prompt/câu trả lời 7 ngày.",
-      "attack_scenario": [
-        "Đọc bench/results hoặc reports/ trên GitHub để lấy nội dung prompt hoặc bộ dữ liệu có giấy phép hạn chế"
-      ],
-      "evidence": [
-        {
-          "kind": "doc",
-          "ref": "po-decision BR-8, BR-20; tl-decision D7/A (reports/reconciliation), D17/A, T-22 stop_and_ask (giấy phép bộ dữ liệu)"
-        }
-      ],
-      "recommendation": "Quy tắc: dữ liệu commit chỉ chứa prompt tổng hợp hoặc có giấy phép cho phép phân phối lại, raw bench không lưu nội dung completion; StorageClass gp3 encrypted: true; giữ lệnh xoá cache theo tenant (BR-20).",
-      "extra_cost": {
-        "time": "0,5 h",
-        "budget": "0 USD",
-        "resources": "AI",
-        "basis": "Quy tắc + một dòng StorageClass"
-      },
-      "affects": [
-        "T-12",
-        "T-21",
-        "T-22",
-        "T-23",
-        "D17"
-      ],
-      "blocking": false
-    },
-    {
-      "id": "S-14",
-      "title": "Danh tính git author của commit hiện có dùng email tổ chức trước khi repo thành công khai",
+      "id": "S-21",
+      "title": "Duyệt lại CỔNG 2 có thể làm mất điều kiện bảo mật cũ cho M3/M6; phần S-9 hoãn 'tới T-20' nhưng T-20 không nhận; profile demo (Redis đơn) chưa có ACL",
       "severity": "Info",
-      "category": "Privacy / tuân thủ quy tắc IP (BR-10)",
-      "attacker": "Bất kỳ ai đọc lịch sử repo công khai",
-      "confidence": {
-        "score": 85,
-        "reason": "git log cho thấy domain email của author là domain tổ chức (không chép giá trị)."
-      },
-      "argument": "BR-10 yêu cầu làm trên máy riêng, ngoài giờ làm (quy tắc IP). Commit 5193ae0 dùng email domain tổ chức; khi push lên repo công khai, dự án sẽ gắn với tổ chức đó, đi ngược mục đích của BR-10.",
+      "category": "Quản trị kế hoạch · truy vết điều kiện",
+      "attacker": "Không áp dụng (rủi ro quy trình)",
+      "confidence": { "score": 85, "reason": "Đếm trong tl-decision v3: không có nhắc S-1, S-3, S-8; scope.deferred trỏ T-20 nhưng scope_in của T-20 không có mục này." },
+      "argument": "plan-approval cũ có điều kiện 3 (M3: role owner NOLOGIN, role backfill/reverse, test âm, Kafka SCRAM + ACL, operator_id) và điều kiện 4 (M6: sourceRanges, port-forward, IMDSv2, NetworkPolicy, trust OIDC, reaper), cùng trả lời Q2 'bật ACL Redis cả ở compose local'. tl-decision v3 giữ T-17..T-25 ở mức mốc và không chép các điều kiện này; T-17 chỉ có gate 'role ledger không có UPDATE/DELETE'. scope.deferred[3] ghi 'lgw_demo_ … — T-20/M6' nhưng T-20 không có mục đó. T-20 dựng 'Redis đơn' cho profile demo, ngoài phạm vi D24 (chỉ profile ha).",
       "attack_scenario": [
-        "Người đọc repo thấy email tổ chức trong git log và gắn dự án với nơi làm việc"
+        "CỔNG 2 được duyệt lại chỉ với điều kiện của vòng M2; plan-approval cũ bị thay.",
+        "Vòng re-plan M3/M6 không còn thấy điều kiện S-1..S-4, S-8, S-11; profile demo chạy Redis không xác thực và key demo không bị chặn ở env=aws."
       ],
       "evidence": [
-        {
-          "kind": "command",
-          "ref": "git log --format=%ae (chỉ xem domain) → domain email tổ chức; giá trị không chép"
-        },
-        {
-          "kind": "doc",
-          "ref": "po-decision BR-10; tl-decision T-13 stop_and_ask 'Repo GitHub chưa tạo'"
-        }
+        { "kind": "doc", "ref": "plan-approval.json conditions[2], conditions[3], conditions[5]" },
+        { "kind": "doc", "ref": "tl-decision v3 scope.deferred[3], [4]; tasks T-20 scope_in; T-17 quality_gates" },
+        { "kind": "command", "ref": "python đếm chuỗi trong tl-decision.json (2026-12-02): 'S-1' 0, 'S-3' 0, 'S-8' 0, 'lgw_demo' 2 (chỉ T-28 scope_out và scope.deferred)" }
       ],
-      "recommendation": "Trước khi tạo remote: đặt user.email cấp repo thành email cá nhân hoặc địa chỉ noreply của GitHub; Owner tự quyết có viết lại commit đầu hay không (lưu ý: đổi hash sẽ làm vỡ CỔNG 1 nên cần duyệt lại). Thêm mục này vào T-01 hoặc T-13 stop_and_ask.",
-      "extra_cost": {
-        "time": "≤ 0,25 h",
-        "budget": "0 USD",
-        "resources": "Owner",
-        "basis": "Cấu hình git"
-      },
-      "affects": [
-        "T-01",
-        "T-13",
-        "BR-10"
-      ],
-      "blocking": false
+      "recommendation": "Khi soạn plan-approval mới: chép nguyên văn điều kiện 3 và 4 cùng trả lời Q1–Q3 của bản v1 vào conditions. Sửa T-20: profile demo dùng redis-secrets-init và ACL của D24; thêm mục key demo lgw_demo_ + từ chối khi env=aws vào T-20 hoặc T-23, có chủ rõ ràng.",
+      "extra_cost": { "time": "0,25–0,5 h (soạn approval + sửa 2 dòng task)", "budget": "0 USD", "resources": "Owner, điều phối", "basis": "Chỉ chép chữ, không đổi thiết kế" },
+      "affects": ["T-17", "T-20", "T-23", "T-24", "T-25", "D24"],
+      "blocking": false,
+      "hypothesis": false
     }
   ],
   "task_review": [
-    {
-      "task": "T-01",
-      "security_gate": "PRESENT",
-      "scope_safe": true,
-      "note": "Bỏ qua .env/*.tfstate*, gosec trong golangci, .env.example rỗng. Nên thêm SECURITY.md và kiểm git identity (S-14)."
-    },
-    {
-      "task": "T-02",
-      "security_gate": "PRESENT",
-      "scope_safe": true,
-      "note": "Key chỉ lưu hash, không log key. Nên thêm: định dạng key ≥128 bit, nhiều hash mỗi tenant (S-9), backends[].api_key_env (S-5)."
-    },
-    {
-      "task": "T-03",
-      "security_gate": "PRESENT",
-      "scope_safe": true,
-      "note": "Có auth constant-time, body limit, cấm log key/prompt. Thiếu: listener vận hành riêng (S-6), read deadline cho body, thứ tự admission (S-7)."
-    },
-    {
-      "task": "T-04",
-      "security_gate": "PRESENT",
-      "scope_safe": true,
-      "note": "Admin không bind cổng công khai. Thêm: mock ghi lại header nhận được để test S-5."
-    },
-    {
-      "task": "T-05",
-      "security_gate": "MISSING",
-      "scope_safe": true,
-      "note": "Không có gate gỡ Authorization/allowlist header và lọc lỗi backend (S-5)."
-    },
-    {
-      "task": "T-06",
-      "security_gate": "MISSING",
-      "scope_safe": true,
-      "note": "Cần ghim revision HF + sha256 tokenizer.json (S-10); sai số đếm token ảnh hưởng tiền."
-    },
-    {
-      "task": "T-07",
-      "security_gate": "N/A",
-      "scope_safe": true,
-      "note": "Router; DoS đã được phủ bởi 503 nhanh và retry chỉ trước byte đầu."
-    },
-    {
-      "task": "T-08",
-      "security_gate": "N/A",
-      "scope_safe": true,
-      "note": "Circuit breaker; không xử lý dữ liệu nhạy cảm."
-    },
-    {
-      "task": "T-09",
-      "security_gate": "PRESENT",
-      "scope_safe": true,
-      "note": "Backpressure là kiểm soát DoS; ghi rõ lấy slot sau khi parse body (S-7)."
-    },
-    {
-      "task": "T-10",
-      "security_gate": "PRESENT",
-      "scope_safe": true,
-      "note": "Không PII/key trong log, span, label; giới hạn cardinality. Thêm WithPublicEndpoint (S-7)."
-    },
-    {
-      "task": "T-11",
-      "security_gate": "PRESENT",
-      "scope_safe": true,
-      "note": "Nonroot, distroless ghim digest, bind 127.0.0.1, Trivy image. Cần giải mâu thuẫn với thông tin đăng nhập demo (S-9)."
-    },
-    {
-      "task": "T-12",
-      "security_gate": "N/A",
-      "scope_safe": true,
-      "note": "Chỉ dùng prompt tổng hợp trong dữ liệu commit (S-13)."
-    },
-    {
-      "task": "T-13",
-      "security_gate": "PRESENT",
-      "scope_safe": true,
-      "note": "Rất tốt: ghim SHA, checksum Trivy, ignore có hạn, permissions tối thiểu, không pull_request_target. Thêm govulncheck (S-10), kiểm permissions theo job (S-11)."
-    },
-    {
-      "task": "T-14",
-      "security_gate": "N/A",
-      "scope_safe": true,
-      "note": "Đo và ghi README; forbid src/**."
-    },
-    {
-      "task": "T-15",
-      "security_gate": "MISSING",
-      "scope_safe": true,
-      "note": "Redis Sentinel chưa có ACL/mật khẩu (S-4); vòng re-plan M2 bổ sung."
-    },
-    {
-      "task": "T-16",
-      "security_gate": "PRESENT",
-      "scope_safe": true,
-      "note": "Lua nguyên tử, không KEYS *, test ranh giới kỳ; chặn cứng 1,1 × T là kiểm soát lạm dụng."
-    },
-    {
-      "task": "T-17",
-      "security_gate": "PRESENT",
-      "scope_safe": true,
-      "note": "Có gate quyền ledger nhưng thiếu tách owner/migration role, test âm, Kafka SCRAM/ACL (S-3, S-4)."
-    },
-    {
-      "task": "T-18",
-      "security_gate": "PRESENT",
-      "scope_safe": true,
-      "note": "now() của DB, test race claim. Cần role riêng cho backfill và danh tính operator (S-3, S-8)."
-    },
-    {
-      "task": "T-19",
-      "security_gate": "PRESENT",
-      "scope_safe": true,
-      "note": "Cấm UPDATE/DELETE, số nguyên. Thêm: consumer kiểm schema/tenant; client Kafka có xác thực (S-4)."
-    },
-    {
-      "task": "T-20",
-      "security_gate": "MISSING",
-      "scope_safe": true,
-      "note": "Thông tin đăng nhập mặc định của profile demo cần quy tắc dev-only (S-9)."
-    },
-    {
-      "task": "T-21",
-      "security_gate": "MISSING",
-      "scope_safe": true,
-      "note": "Bảo mật buổi GPU (S-12) và tách quyền ghi perf-data (S-11)."
-    },
-    {
-      "task": "T-22",
-      "security_gate": "PRESENT",
-      "scope_safe": true,
-      "note": "Cách ly tenant ở truy vấn (BR-20), AC-49. Ghim model embedding (S-10)."
-    },
-    {
-      "task": "T-23",
-      "security_gate": "MISSING",
-      "scope_safe": true,
-      "note": "Chỉ có non-privileged/runAsNonRoot; thiếu NetworkPolicy, sourceRanges, cổng metrics, truy cập Grafana/ArgoCD, IMDS (S-1, S-4, S-6)."
-    },
-    {
-      "task": "T-24",
-      "security_gate": "PRESENT",
-      "scope_safe": true,
-      "note": "Role destroy chỉ main, không access key dài hạn, state chặn public, stop_and_ask khi nới quyền. Sửa trust sub và đường destroy (S-2)."
-    },
-    {
-      "task": "T-25",
-      "security_gate": "PRESENT",
-      "scope_safe": true,
-      "note": "packages: write chỉ ở job push; commit digest vào main cần thiết kế lại (S-11)."
-    },
-    {
-      "task": "T-26",
-      "security_gate": "N/A",
-      "scope_safe": true,
-      "note": "Design doc có mục bảo mật/supply chain (AC-28); ghi các rủi ro đã chấp nhận (S-1, S-8)."
-    },
-    {
-      "task": "T-27",
-      "security_gate": "N/A",
-      "scope_safe": true,
-      "note": "Checkpoint; cấm sửa file đã duyệt ngoài quy trình."
-    }
+    { "task": "T-14", "security_gate": "N/A", "scope_safe": true, "note": "Chỉ đo. collect_env.py không ghi hostname/user; dữ liệu bench công khai. Nếu đo với mã M2 đã merge thì phải để limiter_impl = noop như đã ghi." },
+    { "task": "T-15", "security_gate": "MISSING", "scope_safe": true, "note": "Thiếu gate: trần max_tokens theo model (S-15), kiểm sha256 trùng và charset tenant id (S-18), từ chối redis không AUTH ngoài test (S-19). forbidden_paths đúng (không đụng limiter/httpapi)." },
+    { "task": "T-28", "security_gate": "PRESENT", "scope_safe": true, "note": "Có: không log key/hash/tiền tố, reload tất cả hoặc không, test 401/403, entropy crypto/rand. Thiếu: kiểm trùng hash giữa tenant, bước kiểm thu hồi trong runbook, -hash-key qua stdin (S-18). Phần lgw_demo_ hoãn nhưng chưa có chủ (S-21)." },
+    { "task": "T-29", "security_gate": "MISSING", "scope_safe": true, "note": "Có 'không log key hay nội dung prompt', limiter có deadline. Thiếu: chặn/bão hoà max_tokens (S-15) và giữ chỗ an toàn khi prompt được soạn để đánh lừa ước lượng (S-16)." },
+    { "task": "T-30", "security_gate": "PRESENT", "scope_safe": true, "note": "Có: NOAUTH/NOPERM, bind 127.0.0.1, không mật khẩu trong repo/log/env, image ghim digest, Trivy secret. Thiếu: ACL cho lệnh trong script và test EVAL, user Sentinel riêng (S-19); phiên bản Redis đã vá Lua, kiểm ghim tự động (S-20)." },
+    { "task": "T-31", "security_gate": "N/A", "scope_safe": true, "note": "DNS nội bộ; lỗi thì giữ giá trị cũ, tối thiểu 1. Không có bề mặt tấn công mới đáng kể ở M2." },
+    { "task": "T-32", "security_gate": "MISSING", "scope_safe": true, "note": "Bộ test chỉ có ca chức năng. Cần thêm ca lạm dụng: max_tokens cực lớn (S-15), prompt 1 byte/token cho AC-10 (S-16), EVAL lệnh bị cấm (S-19). Sửa ci.yml vẫn kế thừa permissions contents: read; service Redis cần digest được kiểm tự động (S-20)." },
+    { "task": "T-16", "security_gate": "PRESENT", "scope_safe": true, "note": "Có: nguyên tử, khoá qua KEYS[] có hash tag, không KEYS/SCAN, không lưu key/PII trong Redis. Lưu ý: từ T-16 tới T-33 lỗi Redis thì cho qua (fail-open tạm), nên không bật limiter_impl = redis ở profile demo trước khi T-33 xong. ACL bổ sung phải quay về T-30 (S-19)." },
+    { "task": "T-33", "security_gate": "MISSING", "scope_safe": true, "note": "Thiếu: phân loại lỗi trước khi đổi chế độ (S-15); quota cục bộ chia N và số token phục vụ khi suy giảm (S-17). degraded.mode = open chỉ dùng để rollback, phải ghi rõ trong runbook." },
+    { "task": "T-34", "security_gate": "N/A", "scope_safe": true, "note": "Bước đo; forbidden src/**. Nên ghi kết quả test lạm dụng S-15/S-16 vào checklist cổng M2." },
+    { "task": "T-17", "security_gate": "MISSING", "scope_safe": true, "note": "Mức mốc; đổi depends_on sang T-34. Điều kiện S-3, S-4 (Kafka), S-8 của bản v1 chỉ còn trong plan-approval cũ, cần chép sang approval mới (S-21)." },
+    { "task": "T-20", "security_gate": "MISSING", "scope_safe": true, "note": "scope.deferred giao mục lgw_demo_/env=aws cho T-20 nhưng scope_in không có; 'Redis đơn' của profile demo chưa dùng ACL D24 (S-21)." }
   ],
   "missing_tasks": [
-    "M3/M6: hardening data plane — Kafka SCRAM/mTLS + KafkaUser ACL, Redis ACL, NetworkPolicy default-deny (Calico trên kind) (S-4).",
-    "M3: role DB và quyền sở hữu — lgw_owner NOLOGIN, role ops_backfill/ops_reverse, test âm cho append-only (S-3).",
-    "M6: hardening exposure AWS — sourceRanges, TLS hoặc chấp nhận có ghi rõ, Grafana/ArgoCD qua port-forward, IMDSv2 hop limit 1, StorageClass mã hoá (S-1, S-13).",
-    "M2: vòng đời API key — keygen ≥128 bit, xoay bằng nhiều hash, thu hồi bằng hot reload (S-9).",
-    "T-01: SECURITY.md (cách báo lỗ hổng cho repo công khai) và kiểm git identity (S-14)."
+    "Không cần task mới cho M2: mọi khuyến nghị là gate hoặc mục scope_in thêm vào T-15, T-28, T-29, T-30, T-32, T-33.",
+    "T-20 hoặc T-23 phải nhận rõ: key demo tiền tố lgw_demo_ và từ chối key demo khi env=aws (phần còn lại của S-9 bản v1), cùng ACL Redis cho profile demo (S-21)."
   ],
   "secrets_found": [],
   "strengths": [
-    "Trivy fs --scanners secret (v0.75.0, offline) trên toàn repo: không phát hiện secret; git ls-files chỉ có proposal-approval.json (lệnh chạy 2026-11-28).",
-    "D14/A: mọi action ghim full SHA, Trivy CLI ghim phiên bản + checksum (không dùng tag có thể bị sửa), .trivyignore bắt buộc expired_at ≤ 90 ngày, permissions tối thiểu theo job, không pull_request_target, bật push protection.",
-    "Idempotency-Key unique theo (tenant, key), body hash JSON chuẩn hoá, claim bằng partial unique index + test race (D6/A, T-18): chặn replay và truy cập chéo tenant.",
-    "Fail-closed khi Postgres sập (BR-19) và đối soát ba phía phát hiện event/ledger không có nguồn gốc.",
-    "Semantic cache cách ly tenant + model ở truy vấn, có TTL và lệnh xoá; AC-49 kiểm cả trường hợp độ tương đồng = 1,0.",
-    "API key chỉ lưu dạng hash, so sánh constant-time; cấm key/prompt trong log, span, label (T-02, T-03, T-10, AC-36).",
-    "Image distroless nonroot, CGO_ENABLED=0, ghim digest; compose bind 127.0.0.1; không dùng Bitnami; GHCR push bằng GITHUB_TOKEN, không giữ credential AWS dài hạn (D13, T-11).",
-    "Role OIDC destroy chỉ có quyền xoá theo tag, role apply không cho CI; Budgets + watchdog ngoài GitHub; stop_and_ask khi phải nới quyền ngoài tag (D15, T-24).",
-    "forbidden_paths của mọi task chặn docs/plans/**, *.tfstate*, .env, credential AWS; Owner tự viết lõi tiền và khoá, có contract test."
+    "Điều kiện 1 của CỔNG 2 cũ (S-5, S-6, S-7 bản v1) đã làm trong mã M1: request upstream dựng từ allowlist header và gắn key backend riêng (upstream.go:83-130); /metrics nằm trên ops listener riêng (httpapi.go APIHandler, compose bind 127.0.0.1:9090); read deadline cho body (middleware.go bodyLimit); MaxHeaderBytes và ReadHeaderTimeout (app.go:81-91); otelhttp coi listener API là public endpoint (obs.go:104-112).",
+    "D24 chọn option an toàn nhất (A) thay vì mật khẩu cố định trong repo (B) hay không xác thực (C): user default tắt, mật khẩu sinh từ /dev/urandom vào volume, mount ro, đọc bằng password_file chứ không qua env.",
+    "D23/A: key 192 bit từ crypto/rand có tiền tố, nhiều hash mỗi tenant, thu hồi ≤ 10 s, không log key, hash hay tiền tố. Tra map theo sha256 của key nên không lộ thông tin qua thời gian.",
+    "request_id do server sinh (UUIDv7, middleware.go:65-67, platform.go:28) nên member ZSET '<request_id>:<tokens>' không bị client chèn hay đụng nhau.",
+    "Mọi khoá Redis có hash tag {t:<tenant>}, script chỉ nhận khoá qua KEYS[], không KEYS/SCAN, không lưu prompt/PII trong Redis (gate T-16).",
+    "Mọi thay đổi M2 có công tắc mặc định an toàn (limiter_impl = noop, profile ha opt-in, config_reload mặc định false) và rollback ≤ 5–10 phút; profile ha chỉ publish HAProxy trên 127.0.0.1.",
+    "CI tối thiểu quyền (permissions: contents: read ở ci.yml và security.yml, persist-credentials: false), action ghim SHA, có job govulncheck, nên go-redis v9.23.x mới sẽ được quét. Bản này nằm ngoài dải ảnh hưởng của CVE-2025-29923 và còn đặt DisableIdentity.",
+    "Máy quét: trivy fs --scanners secret (v0.75.0, cache-backend memory) trên toàn repo kể cả bench/results chưa track: 0 bí mật. 'command -v': gitleaks, osv-scanner, govulncheck, semgrep chưa cài nên chưa quét bằng các công cụ này; trivy vuln không chạy vì cần tải DB."
   ],
   "confidence": {
-    "score": 76,
-    "raw": 76,
-    "weighted_avg": 70,
+    "score": 75,
+    "raw": 79,
+    "weighted_avg": 79,
     "dimensions": [
-      {
-        "name": "Hiểu hệ thống",
-        "score": 17,
-        "reason": "Đã đọc đủ 17 quyết định, 27 task, BR-1..BR-21, IO-1..IO-12; repo rỗng đã kiểm bằng lệnh."
-      },
-      {
-        "name": "Độ phủ threat model",
-        "score": 15,
-        "reason": "STRIDE trên 9 luồng gồm cả M2–M6. M2–M6 mới ở mức mốc nên một số chi tiết (embedding container, nhà cung cấp GPU) chưa xét được."
-      },
-      {
-        "name": "Bằng chứng từ repo",
-        "score": 13,
-        "reason": "Chưa có mã để đối chiếu; trivy secret đã chạy, sạch. Chưa quét bằng gitleaks, osv-scanner, govulncheck, semgrep (chưa cài). Một luận điểm (claim sub của OIDC) là suy luận từ tài liệu."
-      },
-      {
-        "name": "Rõ dữ liệu/actor",
-        "score": 16,
-        "reason": "Phân loại dữ liệu và actor rõ, tenant giả lập, không có tiền thật; xác thực operator được cố ý để ngoài phạm vi."
-      },
-      {
-        "name": "Rủi ro dư kiểm soát được",
-        "score": 15,
-        "reason": "Không có finding blocking; mọi khuyến nghị rẻ (≤ 7 h mỗi mục) và gắn vào các vòng re-plan đã có; môi trường AWS theo buổi, có Budgets."
-      }
+      { "name": "Hiểu hệ thống", "score": 17, "reason": "Đọc đủ D18–D25 (option A chi tiết), T-14..T-34, REF-3, Q7–Q10 cùng trả lời của Owner. Đối chiếu mã M1: validate.go, middleware.go, config.go, main.go, upstream.go, obs.go, compose.yaml, ci.yml, security.yml, dependabot.yml, check_pins.py." },
+      { "name": "Độ phủ threat model", "score": 16, "reason": "STRIDE trên 5 luồng đổi ở M2 kèm abuse case (lách quota bằng ước lượng, tràn số, ép suy giảm, nới ACL, chuỗi cung ứng image). M3–M6 không đổi so với v2 nên không lập lại mô hình, chỉ kiểm điều kiện còn được giữ." },
+      { "name": "Bằng chứng từ repo", "score": 14, "reason": "Luận điểm chính có file:line; trivy secret sạch. Chưa quét bằng gitleaks, osv-scanner, govulncheck, semgrep (chưa cài). Hai điểm dựa trên hiểu biết, chưa tra trong phiên: ACL áp cho lệnh trong script Redis, và phiên bản vá CVE Lua. Mã Lua/T-29 chưa có để kiểm kết cục cụ thể của S-15." },
+      { "name": "Rõ dữ liệu/actor", "score": 17, "reason": "Tenant giả lập, không tiền thật; dữ liệu nhạy cảm (prompt) không vào Redis; bí mật đã phân loại; operator được tin cậy ở M2 theo kế hoạch." },
+      { "name": "Rủi ro dư kiểm soát được", "score": 15, "reason": "Không finding blocking; mọi khuyến nghị là gate cho task chưa bắt đầu, tổng khoảng 7–11 h, phần lớn do AI làm; M2 chỉ chạy local; có công tắc noop." }
     ],
-    "caps_applied": [],
-    "reason": "Kế hoạch có nền bảo mật tốt (supply chain, idempotency, cách ly cache, fail-closed). Các lỗ hổng chủ yếu nằm ở M3/M6 (xác thực data plane, quyền sở hữu ledger, exposure AWS, trust OIDC) và đều sửa rẻ trong các vòng re-plan. Riêng M1 cần thêm 3 quality gate nhỏ trước T-03/T-05. weighted_avg thấp hơn vì S-12 là giả thuyết (50%), nhưng S-12 không nằm trên đường chính M1.",
+    "caps_applied": [
+      { "rule": "§4: tổng không cao hơn mục thấp nhất trên đường M2 (S-20 75%: phiên bản vá CVE Lua của Redis lấy từ hiểu biết, chưa tra trong phiên)", "cap": 75 }
+    ],
+    "reason": "Kế hoạch M2 có nền bảo mật tốt: đã đóng S-4/S-9 của bản v1 bằng D23/D24, điều kiện M1 đã có trong mã, công tắc và rollback rõ. Lỗ hổng còn lại nằm ở logic quota: max_tokens không có trần, ước lượng prompt bị đánh lừa được, suy giảm nhân N. Thêm vào đó là độ chặt của ACL Redis và chuỗi cung ứng image mới. Tất cả sửa rẻ bằng gate trước T-29/T-30/T-33. Điểm 75 do §4 (S-20).",
     "to_reach_threshold": ""
   },
   "questions": [
     {
-      "id": "Q1",
-      "text": "Trong buổi AWS, endpoint gateway chỉ cho bạn dùng (giới hạn IP của bạn) hay cần mở cho người xem demo (recruiter) gọi thử?",
-      "ask": "Owner",
-      "affects": [
-        "S-1",
-        "D11",
-        "T-23"
-      ],
+      "id": "Q4",
+      "text": "Khi client gửi max_tokens lớn hơn trần của model (vd > 4.096 hoặc > ngữ cảnh), gateway nên từ chối 400 invalid_request_error hay tự hạ xuống trần rồi phục vụ?",
+      "ask": "Owner (PO)",
+      "affects": ["S-15", "T-15", "T-29"],
       "if_answers": [
-        {
-          "answer": "Chỉ Owner",
-          "effect": "S-1 hạ xuống Low; chỉ cần sourceRanges, chấp nhận HTTP; độ tự tin giữ 76."
-        },
-        {
-          "answer": "Mở cho người xem",
-          "effect": "S-1 giữ Medium, bắt buộc TLS (ACM + domain) và key demo riêng có quota thấp; thêm khoảng 2 h + 10–15 USD/năm cho domain."
-        }
+        { "answer": "Từ chối 400 (khuyến nghị, giống hành vi của vLLM)", "effect": "T-15 thêm models[].max_output_tokens; T-29 thêm nhánh 400 + test. Độ tự tin S-15 giữ 78%." },
+        { "answer": "Hạ xuống trần", "effect": "Như trên nhưng giữ chỗ và upstream dùng giá trị trần; ghi README. Độ tự tin không đổi." }
       ],
       "blocking": false
     },
     {
-      "id": "Q2",
-      "text": "Bạn chấp nhận dùng xác thực cho Kafka (SCRAM) và Redis (ACL) cả ở compose local, hay chỉ ở K8s/AWS còn local để mở và ghi rõ trong design doc?",
-      "ask": "Owner",
-      "affects": [
-        "S-4",
-        "T-15",
-        "T-17",
-        "AC-27"
-      ],
+      "id": "Q5",
+      "text": "Để chặn cứng 1,1T không bị lách bằng prompt đặc biệt (S-16), chọn cách nào: (a) giữ chỗ cận trên theo byte khi còn xa trần, gần trần thì đếm bằng tokenizer; (b) luôn giữ chỗ cận trên theo byte; (c) giữ D20/A và ghi rõ giới hạn khoảng 3 × 1,1T mỗi đợt?",
+      "ask": "Owner (PO + kỹ thuật)",
+      "affects": ["S-16", "D20", "T-29", "AC-10"],
       "if_answers": [
-        {
-          "answer": "Cả local",
-          "effect": "Cấu hình đồng nhất, demo thêm vài biến mặc định dev-only; thêm 1–2 h."
-        },
-        {
-          "answer": "Chỉ K8s/AWS",
-          "effect": "Giữ demo đơn giản; S-4 vẫn Medium cho M6, local ghi là rủi ro chấp nhận; độ tự tin giữ."
-        }
+        { "answer": "(a) — khuyến nghị", "effect": "T-29 +2–3 h AI; AC-10 đạt cả với prompt đặc biệt; S-16 đóng khi test T-32 xanh." },
+        { "answer": "(b)", "effect": "Rẻ hơn (~1 h) nhưng ca 'prompt 500 + max_tokens 4.000 khi còn 5.000' của AC-10 có thể bị từ chối; cần duyệt lại AC-10 ở CỔNG 1." },
+        { "answer": "(c)", "effect": "Không tốn công; S-16 thành rủi ro chấp nhận, ghi vào trade-off D20 và README; độ tự tin tổng giữ 75%." }
       ],
       "blocking": false
     },
     {
-      "id": "Q3",
-      "text": "Buổi GPU (M5) bạn định thuê ở đâu và harness gọi vLLM/NIM qua Internet hay qua SSH tunnel?",
-      "ask": "Owner",
-      "affects": [
-        "S-12",
-        "T-21"
-      ],
+      "id": "Q6",
+      "text": "Khi mất Redis, có chia phần quota còn lại cho N replica (mỗi replica (1,1T − used)/N) để không cho dùng tới N lần phần còn lại không? Đổi lại, tenant gần trần có thể bị từ chối sớm hơn trong lúc suy giảm.",
+      "ask": "Owner (PO)",
+      "affects": ["S-17", "D21", "T-33"],
       "if_answers": [
-        {
-          "answer": "SSH tunnel / firewall theo IP",
-          "effect": "S-12 đóng ở mức Info; bỏ cờ giả thuyết."
-        },
-        {
-          "answer": "Mở cổng công khai",
-          "effect": "S-12 lên Medium; bắt buộc --api-key mỗi buổi và gỡ Authorization của tenant (S-5)."
-        }
+        { "answer": "Có, chia N", "effect": "T-33 +1 h Owner; S-17 đóng khi test suy giảm xanh." },
+        { "answer": "Không, giữ D21/A", "effect": "Ghi hệ số N vào phần chấp nhận của Q8 và README; vẫn thêm metric token phục vụ khi suy giảm cho đối soát M3." }
       ],
       "blocking": false
     }
   ],
-  "loop_history": []
+  "loop_history": [
+    {
+      "round": 1,
+      "trigger": "Soát lần đầu tl-decision v2 (2026-11-28), repo chưa có mã.",
+      "change": "Lập 14 finding S-1..S-14, phán quyết APPROVE_WITH_CONDITIONS, 4 điều kiện chép vào CỔNG 2.",
+      "confidence_before": 0,
+      "confidence_after": 76
+    },
+    {
+      "round": 2,
+      "trigger": "tl-decision v3 (2026-12-01): M2 chia nhỏ D18–D25, T-15..T-34, REF-3; Owner trả lời Q7 Đồng ý, Q8 Chấp nhận, Q9 Không ADR 0005 (ghi runbook/README), Q10 tiếng Anh.",
+      "change": "Soát lại phần M2 có đối chiếu mã M1. Xác nhận điều kiện 1 cũ đã làm; S-4/S-9 phần M2 đã có D23/D24. Thêm 7 finding S-15..S-21 (2 Medium về quota, 3 Low, 1 Low chuỗi cung ứng, 1 Info về chép điều kiện). Q8 đã chấp nhận nên S-17 chỉ còn khuyến nghị chia N và ghi số liệu. Q9 'không ADR' chuyển thành điều kiện ghi runbook. Hạ 76 → 75 vì S-20 dựa một phần trên hiểu biết chưa tra.",
+      "confidence_before": 76,
+      "confidence_after": 75
+    }
+  ]
 }
