@@ -5,8 +5,6 @@ import (
 	"time"
 )
 
-// UsageEvent is version 1 of the event the gateway emits for every billable
-// request (IO-6). It is a plain struct so M3 can serialise it into the outbox.
 type UsageEvent struct {
 	Version          int       `json:"version"` // always 1
 	TenantID         string    `json:"tenant_id"`
@@ -25,22 +23,6 @@ type UsageEvent struct {
 	Operator         string    `json:"operator,omitempty"`
 	Reason           string    `json:"reason,omitempty"`
 	CreatedAt        time.Time `json:"created_at"`
-}
-
-// Reservation is a quota reservation handed out by Limiter.Reserve.
-type Reservation struct {
-	ID     string
-	Tokens int
-}
-
-// Limiter is the rate and quota gate. M1 ships a noop (M2 brings Redis).
-type Limiter interface {
-	// CheckRequest applies the per-request rate limit.
-	CheckRequest(ctx context.Context, tenantID string) error
-	// Reserve holds tokens against the tenant's quota before calling the backend.
-	Reserve(ctx context.Context, tenantID string, tokens int) (Reservation, error)
-	// Refund returns the unused part of a reservation.
-	Refund(ctx context.Context, r Reservation, unused int) error
 }
 
 // ClaimResult tells the caller what to do with an idempotency key.

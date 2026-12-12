@@ -1,21 +1,38 @@
 package ports
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
-// NoopLimiter admits everything. It is the default until M2 (config key
-// features.limiter.impl = noop).
+// NoopLimiter admits everything. It is the default (features.limiter_impl =
+// noop); it reports QuotaState.Known = false so no quota headers are sent.
 type NoopLimiter struct{}
 
 // CheckRequest always allows the request.
 func (NoopLimiter) CheckRequest(context.Context, string) error { return nil }
 
-// Reserve returns an empty reservation.
-func (NoopLimiter) Reserve(_ context.Context, _ string, tokens int) (Reservation, error) {
-	return Reservation{Tokens: tokens}, nil
+// CheckRate always allows the request.
+func (NoopLimiter) CheckRate(context.Context, string, PlanLimits) (RateDecision, error) {
+	return RateDecision{Allowed: true}, nil
 }
 
-// Refund does nothing.
-func (NoopLimiter) Refund(context.Context, Reservation, int) error { return nil }
+// Reserve returns a reservation that holds nothing.
+func (NoopLimiter) Reserve(_ context.Context, req ReserveRequest) (Reservation, QuotaState, error) {
+	return Reservation{ID: req.RequestID, Tokens: req.Tokens, Period: req.Now.UTC().Format("2006-01")}, QuotaState{}, nil
+}
+
+// Settle charges everything inside the quota.
+func (NoopLimiter) Settle(_ context.Context, r Reservation, actualTokens int, end time.Time) (Settlement, error) {
+	period := r.Period
+	if period == "" {
+		period = end.UTC().Format("2006-01")
+	}
+	return Settlement{Period: period, WithinTokens: actualTokens}, nil
+}
+
+// Release does nothing.
+func (NoopLimiter) Release(context.Context, Reservation) error { return nil }
 
 // NoopStartRecordStore records nothing and treats every key as new. It is the
 // default until M3 (features.store.impl = noop).

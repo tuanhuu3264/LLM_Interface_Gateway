@@ -11,9 +11,21 @@ backends:
 models:
   - name: qwen2.5-0.5b
     backends: [mock-a]
+    max_output_tokens: 4096   # a larger max_tokens is a 400 invalid_request_error
+
+# Plans only take effect once features.limiter_impl is redis and limiter.quota is on.
+plans:
+  - name: free
+    quota_tokens: 1000000
+    hard_cap_permille: 1100   # hard cap = 110% of the quota
+    limit_rps: 10
+    burst: 20
+    limit_tpm: 60000
+    period: month
 
 tenants:
   - id: demo
+    plan: free
     key_sha256: 581d86c3c49e76bb1a5ff68efc6d0725b4ee06b5bf3b246560a4411f37c62dcc
 
 admission:
@@ -35,3 +47,6 @@ features:
   limiter_impl: noop
   store_impl: noop
   router_impl: single
+
+limiter:
+  quota: "off"

@@ -18,6 +18,7 @@ type Config struct {
 	Server    Server    `yaml:"server"`
 	Backends  []Backend `yaml:"backends"`
 	Models    []Model   `yaml:"models"`
+	Plans     []Plan    `yaml:"plans"`
 	Tenants   []Tenant  `yaml:"tenants"`
 	Admission Admission `yaml:"admission"`
 	Stream    Stream    `yaml:"stream"`
@@ -27,6 +28,9 @@ type Config struct {
 	Otel      Otel      `yaml:"otel"`
 	Metrics   Metrics   `yaml:"metrics"`
 	Features  Features  `yaml:"features"`
+	Limiter   Limiter   `yaml:"limiter"`
+	// ConfigReload switches the hot reload of this file (T-28).
+	ConfigReload Reload `yaml:"config_reload"`
 }
 
 // Server holds listener and HTTP timeouts. The API and the operational
@@ -58,12 +62,95 @@ type Model struct {
 	Backends         []string `yaml:"backends"`
 	UpstreamName     string   `yaml:"upstream_name"` // name sent to the backend; defaults to Name
 	DefaultMaxTokens int      `yaml:"default_max_tokens"`
+	// MaxOutputTokens caps max_tokens of a request; a larger value is a 400
+	// invalid_request_error. 0 means no cap is configured.
+	MaxOutputTokens int `yaml:"max_output_tokens"`
 }
 
-// Tenant is a statically configured tenant. Keys are stored as sha256 hex.
+// Tenant is a statically configured tenant. Keys are stored as sha256 hex,
+// either in the older single key_sha256 field or in keys[]; both are accepted.
 type Tenant struct {
 	ID        string `yaml:"id"`
 	KeySHA256 string `yaml:"key_sha256"`
+	Keys      []Key  `yaml:"keys"`
+	// Plan names an entry of plans[]; empty means no plan limits.
+	Plan string `yaml:"plan"`
+	// ValidUntil is the end of the tenant's contract; zero means no end.
+	ValidUntil time.Time `yaml:"valid_until"`
+}
+
+// Key is one API key of a tenant, stored as sha256 hex only.
+type Key struct {
+	KeySHA256 string `yaml:"key_sha256"`
+	Name      string `yaml:"name"` // free label for the operator, e.g. "ci"
+}
+
+// AllKeyHashes lists every key hash of the tenant, the older field first.
+func (t Tenant) AllKeyHashes() []string {
+	var out []string
+	if t.KeySHA256 != "" {
+		out = append(out, t.KeySHA256)
+	}
+	for _, k := range t.Keys {
+		out = append(out, k.KeySHA256)
+	}
+	return out
+}
+
+// Plan is a named bundle of quota and rate limits (decision D23). All numbers
+// are integers; HardCapPermille is the hard cap in permille of QuotaTokens.
+type Plan struct {
+	Name            string `yaml:"name"`
+	QuotaTokens     int    `yaml:"quota_tokens"`
+	HardCapPermille int    `yaml:"hard_cap_permille"` // default 1100 (110%)
+	LimitRPS        int    `yaml:"limit_rps"`
+	Burst           int    `yaml:"burst"`
+	LimitTPM        int    `yaml:"limit_tpm"`
+	Period          string `yaml:"period"` // "month"
+}
+
+// Limiter configures the quota and rate limiter selected by
+// features.limiter_impl (decisions D18 to D21).
+type Limiter struct {
+	Quota               string        `yaml:"quota"` // on | off
+	PromptBytesPerToken int           `yaml:"prompt_bytes_per_token"`
+	ReservationTTL      time.Duration `yaml:"reservation_ttl"`
+	Redis               Redis         `yaml:"redis"`
+	Degraded            Degraded      `yaml:"degraded"`
+	Discovery           Discovery     `yaml:"discovery"`
+}
+
+// Redis locates the Redis master through Sentinel. Secrets are read from
+// files, never written in this file.
+type Redis struct {
+	MasterName           string        `yaml:"master_name"`
+	SentinelAddrs        []string      `yaml:"sentinel_addrs"`
+	Username             string        `yaml:"username"`
+	PasswordFile         string        `yaml:"password_file"`
+	SentinelPasswordFile string        `yaml:"sentinel_password_file"`
+	CallTimeout          time.Duration `yaml:"call_timeout"`
+	DialTimeout          time.Duration `yaml:"dial_timeout"`
+	PoolSize             int           `yaml:"pool_size"`
+}
+
+// Degraded configures what the limiter does while Redis is unreachable.
+type Degraded struct {
+	Mode          string        `yaml:"mode"` // local | open
+	ProbeInterval time.Duration `yaml:"probe_interval"`
+	RecoverAfter  int           `yaml:"recover_after"` // good probes before leaving degraded mode
+}
+
+// Discovery finds the gateway replicas, so the remaining quota can be split
+// between them while degraded.
+type Discovery struct {
+	DNSName        string        `yaml:"dns_name"`
+	Refresh        time.Duration `yaml:"refresh"`
+	StaticReplicas int           `yaml:"static_replicas"`
+}
+
+// Reload is the switch of the hot config reload.
+type Reload struct {
+	Enabled bool `yaml:"enabled"`
 }
 
 // Admission configures backpressure.
@@ -122,7 +209,7 @@ type Metrics struct {
 
 // Features selects implementations of ports. Modules not built yet stay noop.
 type Features struct {
-	Limiter string `yaml:"limiter_impl"` // noop
+	Limiter string `yaml:"limiter_impl"` // noop | redis
 	Store   string `yaml:"store_impl"`   // noop
 	Router  string `yaml:"router_impl"`  // single (M1 placeholder) | owner
 }
@@ -184,6 +271,7 @@ func (c *Config) applyDefaults() {
 	}
 	setStr(&c.Usage.Fallback, "tokenizer")
 	setStr(&c.Features.Limiter, "noop")
+	c.applyLimiterDefaults()
 	setStr(&c.Features.Store, "noop")
 	setStr(&c.Features.Router, "single")
 	for i := range c.Models {
@@ -191,7 +279,40 @@ func (c *Config) applyDefaults() {
 		setStr(&m.UpstreamName, m.Name)
 		if m.DefaultMaxTokens == 0 {
 			m.DefaultMaxTokens = 1024
+			if m.MaxOutputTokens > 0 && m.MaxOutputTokens < m.DefaultMaxTokens {
+				m.DefaultMaxTokens = m.MaxOutputTokens
+			}
 		}
+	}
+	for i := range c.Plans {
+		p := &c.Plans[i]
+		if p.HardCapPermille == 0 {
+			p.HardCapPermille = 1100
+		}
+		setStr(&p.Period, "month")
+	}
+}
+
+func (c *Config) applyLimiterDefaults() {
+	l := &c.Limiter
+	setStr(&l.Quota, "off")
+	if l.PromptBytesPerToken == 0 {
+		l.PromptBytesPerToken = 3
+	}
+	setDur(&l.ReservationTTL, 20*time.Minute)
+	setDur(&l.Redis.CallTimeout, 150*time.Millisecond)
+	setDur(&l.Redis.DialTimeout, 200*time.Millisecond)
+	if l.Redis.PoolSize == 0 {
+		l.Redis.PoolSize = 32
+	}
+	setStr(&l.Degraded.Mode, "local")
+	setDur(&l.Degraded.ProbeInterval, time.Second)
+	if l.Degraded.RecoverAfter == 0 {
+		l.Degraded.RecoverAfter = 3
+	}
+	setDur(&l.Discovery.Refresh, 5*time.Second)
+	if l.Discovery.StaticReplicas == 0 {
+		l.Discovery.StaticReplicas = 1
 	}
 }
 
@@ -243,13 +364,54 @@ func (c *Config) Validate() error {
 				add("models[%d]: unknown backend %q", i, bn)
 			}
 		}
+		if m.MaxOutputTokens < 0 || m.DefaultMaxTokens < 0 {
+			add("models[%d]: max_output_tokens and default_max_tokens must not be negative", i)
+		}
+		if m.MaxOutputTokens > 0 && m.DefaultMaxTokens > m.MaxOutputTokens {
+			add("models[%d]: default_max_tokens %d is above max_output_tokens %d", i, m.DefaultMaxTokens, m.MaxOutputTokens)
+		}
 	}
+	plans := map[string]bool{}
+	for i, p := range c.Plans {
+		if p.Name == "" {
+			add("plans[%d]: name is required", i)
+		}
+		if plans[p.Name] {
+			add("plans[%d]: duplicate name %q", i, p.Name)
+		}
+		plans[p.Name] = true
+		if p.QuotaTokens <= 0 || p.LimitRPS <= 0 || p.Burst <= 0 || p.LimitTPM <= 0 {
+			add("plans[%d]: quota_tokens, limit_rps, burst and limit_tpm must be > 0", i)
+		}
+		if p.HardCapPermille < 1000 {
+			add("plans[%d]: hard_cap_permille must be >= 1000", i)
+		}
+		if p.Period != "month" {
+			add("plans[%d]: period must be month", i)
+		}
+	}
+	seenKeys := map[string]string{}
 	for i, t := range c.Tenants {
 		if t.ID == "" {
 			add("tenants[%d]: id is required", i)
 		}
-		if raw, err := hex.DecodeString(t.KeySHA256); err != nil || len(raw) != sha256.Size {
-			add("tenants[%d]: key_sha256 must be 64 hex characters (the sha256 of the API key)", i)
+		if t.Plan != "" && !plans[t.Plan] {
+			add("tenants[%d]: unknown plan %q", i, t.Plan)
+		}
+		hashes := t.AllKeyHashes()
+		if len(hashes) == 0 {
+			add("tenants[%d]: key_sha256 or keys[] is required", i)
+		}
+		for _, h := range hashes {
+			if raw, err := hex.DecodeString(h); err != nil || len(raw) != sha256.Size {
+				add("tenants[%d]: key_sha256 must be 64 hex characters (the sha256 of the API key)", i)
+				continue
+			}
+			h = strings.ToLower(h)
+			if owner, dup := seenKeys[h]; dup {
+				add("tenants[%d]: a key hash is already used by tenant %q (key hashes must be unique across all tenants)", i, owner)
+			}
+			seenKeys[h] = t.ID
 		}
 	}
 	if c.Admission.MaxInflight < 0 {
@@ -271,13 +433,47 @@ func (c *Config) Validate() error {
 	default:
 		add("features.router_impl must be single (M1 placeholder) or owner (T-07 router with the breaker)")
 	}
-	if c.Features.Limiter != "noop" {
-		add("features.limiter_impl %q is not available in M1 (only noop)", c.Features.Limiter)
-	}
+	c.validateLimiter(add)
 	if c.Features.Store != "noop" {
 		add("features.store_impl %q is not available in M1 (only noop)", c.Features.Store)
 	}
 	return errors.Join(errs...)
+}
+
+func (c *Config) validateLimiter(add func(string, ...any)) {
+	switch c.Features.Limiter {
+	case "noop":
+	case "redis":
+		r := c.Limiter.Redis
+		if r.MasterName == "" || len(r.SentinelAddrs) == 0 {
+			add("limiter.redis.master_name and limiter.redis.sentinel_addrs are required when features.limiter_impl is redis")
+		}
+	default:
+		add("features.limiter_impl must be noop or redis")
+	}
+	l := c.Limiter
+	switch l.Quota {
+	case "on", "off":
+	default:
+		add("limiter.quota must be on or off")
+	}
+	switch l.Degraded.Mode {
+	case "local", "open":
+	default:
+		add("limiter.degraded.mode must be local or open")
+	}
+	if l.PromptBytesPerToken < 1 || l.ReservationTTL <= 0 {
+		add("limiter.prompt_bytes_per_token must be >= 1 and limiter.reservation_ttl > 0")
+	}
+	if l.Redis.CallTimeout <= 0 || l.Redis.DialTimeout <= 0 || l.Redis.PoolSize < 1 {
+		add("limiter.redis.call_timeout, dial_timeout and pool_size must be > 0")
+	}
+	if l.Degraded.ProbeInterval <= 0 || l.Degraded.RecoverAfter < 1 {
+		add("limiter.degraded.probe_interval must be > 0 and recover_after >= 1")
+	}
+	if l.Discovery.Refresh <= 0 || l.Discovery.StaticReplicas < 1 {
+		add("limiter.discovery.refresh must be > 0 and static_replicas >= 1")
+	}
 }
 
 // ModelByName finds a configured model.
