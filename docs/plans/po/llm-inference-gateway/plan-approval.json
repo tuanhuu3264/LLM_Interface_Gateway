@@ -4,43 +4,211 @@
   "mode": "full",
   "decision": "approved_with_changes",
   "approver": "Tuấn",
-  "approved_at": "2026-11-28",
+  "approved_at": "2026-12-12",
   "items": [
-    { "ref": "D1", "decision": "approved", "chosen_option": "A", "note": "Một go.mod; ports/ + internal/ mỗi context" },
-    { "ref": "D2", "decision": "changed", "chosen_option": "A", "note": "Giữ A (net/http stdlib + relay SSE tự viết). Phương án dự phòng đổi từ 'chi + ReverseProxy' thành 'net/http stdlib + httputil.ReverseProxy', bỏ chi." },
-    { "ref": "D3", "decision": "approved", "chosen_option": "A", "note": "BPE thuần Go + golden test" },
-    { "ref": "D4", "decision": "approved", "chosen_option": "A", "note": "Một cluster Postgres, schema gateway + billing, role tách" },
-    { "ref": "D5", "decision": "approved", "chosen_option": "A", "note": "pgx/v5 + SQL tay + goose" },
-    { "ref": "D6", "decision": "approved", "chosen_option": "A", "note": "Vòng đời request; Q2–Q4 đã được Owner xác nhận" },
-    { "ref": "D7", "decision": "approved", "chosen_option": "A", "note": "Ledger accounts/transactions/entries, bất biến ở DB" },
-    { "ref": "D8", "decision": "approved", "chosen_option": "A", "note": "franz-go + relay polling; KRaft local, Strimzi trên K8s" },
-    { "ref": "D9", "decision": "approved", "chosen_option": "A", "note": "OTel + Prometheus + slog; otel-lgtm local" },
-    { "ref": "D10", "decision": "approved", "chosen_option": "A", "note": "Compose có profile, image chính thức, container preflight" },
-    { "ref": "D11", "decision": "approved", "chosen_option": "A", "note": "EKS + 3 node spot t3.large, không NAT, us-east-1" },
-    { "ref": "D12", "decision": "approved", "chosen_option": "A", "note": "In-cluster CloudNativePG, Strimzi, Sentinel" },
-    { "ref": "D13", "decision": "approved", "chosen_option": "A", "note": "GHCR" },
-    { "ref": "D14", "decision": "approved", "chosen_option": "A", "note": "Action ghim SHA, Trivy CLI có checksum, ngoại lệ có hạn" },
-    { "ref": "D15", "decision": "approved", "chosen_option": "A", "note": "Terraform bootstrap + session, reaper cron + watchdog Lambda" },
-    { "ref": "D16", "decision": "approved", "chosen_option": "A", "note": "Harness Python, nhánh perf-data" },
-    { "ref": "D17", "decision": "approved", "chosen_option": "A", "note": "pgvector cùng cluster" },
-    { "ref": "REF-1", "decision": "approved", "note": "AC-52 kiểm với 3 replica gateway, phục vụ ≤ 5 s, có thể một lần 409 trong ~2 s đầu; gộp vào po-decision ở lần duyệt lại CỔNG 1 (T-27)" },
-    { "ref": "REF-2", "decision": "approved", "note": "AC-47 thêm ca (e): backfill từ chối 'key in progress' khi key đang bị giữ; gộp vào po-decision ở lần duyệt lại CỔNG 1 (T-27)" }
+    {
+      "ref": "D1",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "Một go.mod; ports/ + internal/ mỗi context"
+    },
+    {
+      "ref": "D2",
+      "decision": "changed",
+      "chosen_option": "A",
+      "note": "Giữ A (net/http stdlib + relay SSE tự viết). Phương án dự phòng đổi từ 'chi + ReverseProxy' thành 'net/http stdlib + httputil.ReverseProxy', bỏ chi."
+    },
+    {
+      "ref": "D3",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "BPE thuần Go + golden test"
+    },
+    {
+      "ref": "D4",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "Một cluster Postgres, schema gateway + billing, role tách"
+    },
+    {
+      "ref": "D5",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "pgx/v5 + SQL tay + goose"
+    },
+    {
+      "ref": "D6",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "Vòng đời request; Q2–Q4 đã được Owner xác nhận"
+    },
+    {
+      "ref": "D7",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "Ledger accounts/transactions/entries, bất biến ở DB"
+    },
+    {
+      "ref": "D8",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "franz-go + relay polling; KRaft local, Strimzi trên K8s"
+    },
+    {
+      "ref": "D9",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "OTel + Prometheus + slog; otel-lgtm local"
+    },
+    {
+      "ref": "D10",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "Compose có profile, image chính thức, container preflight"
+    },
+    {
+      "ref": "D11",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "EKS + 3 node spot t3.large, không NAT, us-east-1"
+    },
+    {
+      "ref": "D12",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "In-cluster CloudNativePG, Strimzi, Sentinel"
+    },
+    {
+      "ref": "D13",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "GHCR"
+    },
+    {
+      "ref": "D14",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "Action ghim SHA, Trivy CLI có checksum, ngoại lệ có hạn"
+    },
+    {
+      "ref": "D15",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "Terraform bootstrap + session, reaper cron + watchdog Lambda"
+    },
+    {
+      "ref": "D16",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "Harness Python, nhánh perf-data"
+    },
+    {
+      "ref": "D17",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "pgvector cùng cluster"
+    },
+    {
+      "ref": "REF-1",
+      "decision": "approved",
+      "note": "AC-52 kiểm với 3 replica gateway, phục vụ ≤ 5 s, có thể một lần 409 trong ~2 s đầu; gộp vào po-decision ở lần duyệt lại CỔNG 1 (T-27)"
+    },
+    {
+      "ref": "REF-2",
+      "decision": "approved",
+      "note": "AC-47 thêm ca (e): backfill từ chối 'key in progress' khi key đang bị giữ; gộp vào po-decision ở lần duyệt lại CỔNG 1 (T-27)"
+    },
+    {
+      "ref": "D18",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "Token bucket trong HASH mỗi tenant, gateway truyền now_ms, chặn lùi"
+    },
+    {
+      "ref": "D19",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "used/reserved theo kỳ + ZSET giữ chỗ; Q7: x-quota-used-tokens = số trước request (chụp lúc giữ chỗ)"
+    },
+    {
+      "ref": "D20",
+      "decision": "changed",
+      "chosen_option": "A",
+      "note": "Q5 (a) lai (S-16): xa trần giữ chỗ cận trên theo byte; gần trần đếm chính xác bằng tokenizer D3; test AC-10 với prompt 1 byte/token"
+    },
+    {
+      "ref": "D21",
+      "decision": "changed",
+      "chosen_option": "A",
+      "note": "Q8 chấp nhận không ghi bù; Q6 chia N (S-17): quota cục bộ = (1,1T − used − reserved)/N; chỉ lỗi kết nối/timeout/READONLY/LOADING/MASTERDOWN mới đổi chế độ (S-15)"
+    },
+    {
+      "ref": "D22",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "DNS mỗi 5 s, giữ giá trị tốt cuối, tối thiểu 1"
+    },
+    {
+      "ref": "D23",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "YAML + nạp lại nóng 5 s + -gen-key; Q9 không ADR 0005, ghi runbook/README; kiểm hash trùng (S-18)"
+    },
+    {
+      "ref": "D24",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "Init sinh mật khẩu + ACL vào volume; ACL chặt theo S-19"
+    },
+    {
+      "ref": "D25",
+      "decision": "approved",
+      "chosen_option": "A",
+      "note": "Redis thật trong CI + compose; logic Go test bằng fake clock"
+    },
+    {
+      "ref": "REF-3",
+      "decision": "approved",
+      "note": "Code M2 (T-15..T-33) trước khi có số M-1; T-14 đo lại trên máy sạch và phải ký trước khi ký T-34"
+    }
   ],
   "conditions": [
-    "security-scan điều kiện 1 — trước T-03/T-05: /metrics và endpoint vận hành chạy listener/cổng riêng; read deadline cho body; traceparent từ client coi là public; adapter upstream dựng header từ allowlist, gỡ Authorization của tenant, có test khẳng định mock không nhận key tenant (S-5, S-6, S-7).",
-    "security-scan điều kiện 2 — re-plan M2 (T-15/T-16): Redis ACL/mật khẩu cho gateway; quy trình sinh/xoay/thu hồi API key tĩnh (≥ 128 bit entropy, nhiều hash hoạt động cùng lúc mỗi tenant) (S-4, S-9).",
-    "security-scan điều kiện 3 — re-plan M3 (T-17/T-18/T-19): role migration_owner (NOLOGIN) sở hữu schema/bảng, role runtime không phải owner; role riêng cho backfill/reverse; test âm UPDATE/DELETE/TRUNCATE/DISABLE TRIGGER thất bại với billing_app; Kafka listener có xác thực + ACL theo KafkaUser; operator_id lấy từ danh tính hệ thống (S-3, S-4, S-8).",
-    "security-scan điều kiện 4 — re-plan M6 (T-23/T-24/T-25): NLB giới hạn nguồn (loadBalancerSourceRanges), Grafana/ArgoCD chỉ qua port-forward, IMDSv2 hop limit 1, NetworkPolicy mặc định chặn; trust OIDC đúng dạng sub có environment; đường destroy của reaper không cần mở rộng endpoint EKS hay quyền wildcard (S-1, S-2, S-11).",
-    "Trả lời security-scan Q1: endpoint gateway trên AWS chỉ mở cho IP của Owner; người xem dùng demo local hoặc video.",
-    "Trả lời security-scan Q2: bật xác thực Kafka (SCRAM) và Redis (ACL) cả ở compose local.",
-    "Trả lời security-scan Q3: buổi GPU thuê, harness gọi vLLM/NIM qua SSH tunnel, không mở endpoint ra Internet.",
-    "S-14 đã xử lý: repo dùng email cá nhân (git config --local), commit CỔNG 1 đã sửa tác giả trước khi push.",
-    "Lịch: Q6 (M4 hay M6 AWS khi thiếu giờ) quyết ở checkpoint T-27 sau cổng M3, dùng số giờ thật của M1–M3."
+    "security-scan v2 điều kiện 1: Trước khi merge T-29 (và trong T-16/T-33): đặt trần cho max_tokens (theo trường mới của model trong config, vd max_output_tokens hoặc context_window; vượt thì 400 invalid_request_error hoặc hạ xuống trần theo câu trả lời Q4); tính số giữ chỗ bằng phép cộng bão hoà, chặn trên ở 1,1T + 1; chỉ truyền số nguyên dạng chuỗi sang Lua. Máy trạng thái D21/T-33 chỉ chuyển sang degraded khi gặp lỗi kết nối/timeout/READONLY/LOADING/MASTERDOWN; lỗi script, WRONGTYPE, NOPERM được tính riêng và không đổi chế độ. T-32 thêm test: max_tokens = 9223372036854775807 và 1e15 cho ra 4xx, limiter vẫn ở chế độ distributed (S-15).",
+    "security-scan v2 điều kiện 2: D20/T-29: giữ chỗ phải bảo đảm chặn cứng 1,1T ngay cả với prompt được soạn để đánh lừa ước lượng: giữ chỗ cận trên theo byte (D20/C) khi còn vừa, chỉ khi gần trần mới đếm chính xác bằng tokenizer D3 cho request đó (theo Q5). Sửa trade-off D20 từ 'vượt một chút' thành giới hạn thật (tới khoảng 3 × 1,1T trong một đợt). T-32 thêm test AC-10 với prompt khoảng 1 byte/token, chạy song song (S-16).",
+    "security-scan v2 điều kiện 3: T-33: khi suy giảm, phần còn lại của quota mỗi replica = (1,1T − used − reserved theo ảnh chụp) / N; thêm metric hoặc log số token phục vụ trong lúc suy giảm theo tenant để đối soát M3 dùng được (S-17).",
+    "security-scan v2 điều kiện 4: T-15/T-28: kiểm mọi sha256 key là duy nhất trên mọi tenant (cả key_sha256 cũ lẫn keys[]), lúc khởi động và lúc nạp lại; có trùng thì loại cả file. Runbook thu hồi key có bước kiểm config_snapshot_generation tăng và key bị thu hồi trả 401. -hash-key đọc key từ stdin (S-18).",
+    "security-scan v2 điều kiện 5: T-30: ACL của user gateway liệt kê đúng các lệnh mà rate/reserve/settle.lua gọi (Redis kiểm ACL cho cả lệnh redis.call trong script), không dùng @all hay @dangerous. Test: EVAL gọi FLUSHALL/CONFIG SET → NOPERM; script chạm khoá ngoài ~{t:* → NOPERM. Sentinel có user riêng cho gateway chỉ đủ quyền khám phá master và subscribe. limiter_impl = redis mà password_file rỗng thì từ chối khởi động, trừ khi có cờ test tường minh. Mọi lần nới ACL phải stop_and_ask và ghi lý do vào runbook (S-19).",
+    "security-scan v2 điều kiện 6: T-30/T-32: image redis ghim digest của bản đã vá các CVE Lua công bố tháng 10/2025 (tối thiểu 8.2.2; nên lấy bản vá mới nhất lúc làm T-30) và haproxy 3.x bản vá mới nhất. Mở rộng tools/ci/check_pins.py để kiểm 'image:' trong .github/workflows và deploy/compose phải có @sha256. Thêm trivy image cho các image ghim trong compose, hoặc Dependabot cho deploy/compose (S-20).",
+    "security-scan v2 điều kiện 7: plan-approval mới (duyệt lại CỔNG 2) phải chép lại các điều kiện 3 và 4 của bản cũ (S-1, S-2, S-3, S-4 phần Kafka, S-8, S-11) cùng trả lời Q1–Q3 của bản v1. T-20 (profile demo, Redis đơn) phải dùng ACL/secret init của D24 theo trả lời Q2 cũ, và phải nhận mục key demo lgw_demo_ / từ chối khi env=aws (hoặc chuyển rõ mục này sang T-23) (S-21).",
+    "security-scan v2 điều kiện 8: Theo trả lời Q9 của Owner (không viết ADR 0005): docs/runbook.md và README phải ghi danh sách ACL kèm lý do, quy trình sinh/xoay/thu hồi key và cách sinh lại secret Redis; đưa vào done_when của T-28 và T-30.",
+    "Trả lời security-scan v2 Q4: max_tokens vượt trần của model → 400 invalid_request_error (T-15 thêm models[].max_output_tokens).",
+    "Trả lời security-scan v2 Q5: (a) giữ chỗ lai — cận trên theo byte khi xa trần, tokenizer khi gần trần.",
+    "Trả lời security-scan v2 Q6: chia phần quota còn lại cho N replica khi suy giảm.",
+    "Trả lời tl-decision v3: Q7 Đồng ý (D19/A); Q8 Chấp nhận không ghi bù (D21/A); Q9 không ADR 0005, ghi runbook/README; Q10 message tiếng Anh cùng ý.",
+    "(Giữ từ CỔNG 2 v1) security-scan điều kiện 3 — re-plan M3 (T-17/T-18/T-19): role migration_owner (NOLOGIN) sở hữu schema/bảng, role runtime không phải owner; role riêng cho backfill/reverse; test âm UPDATE/DELETE/TRUNCATE/DISABLE TRIGGER thất bại với billing_app; Kafka listener có xác thực + ACL theo KafkaUser; operator_id lấy từ danh tính hệ thống (S-3, S-4, S-8).",
+    "(Giữ từ CỔNG 2 v1) security-scan điều kiện 4 — re-plan M6 (T-23/T-24/T-25): NLB giới hạn nguồn (loadBalancerSourceRanges), Grafana/ArgoCD chỉ qua port-forward, IMDSv2 hop limit 1, NetworkPolicy mặc định chặn; trust OIDC đúng dạng sub có environment; đường destroy của reaper không cần mở rộng endpoint EKS hay quyền wildcard (S-1, S-2, S-11).",
+    "(Giữ từ CỔNG 2 v1) Trả lời security-scan Q1: endpoint gateway trên AWS chỉ mở cho IP của Owner; người xem dùng demo local hoặc video.",
+    "(Giữ từ CỔNG 2 v1) Trả lời security-scan Q2: bật xác thực Kafka (SCRAM) và Redis (ACL) cả ở compose local.",
+    "(Giữ từ CỔNG 2 v1) Trả lời security-scan Q3: buổi GPU thuê, harness gọi vLLM/NIM qua SSH tunnel, không mở endpoint ra Internet.",
+    "(Giữ từ CỔNG 2 v1) S-14 đã xử lý: repo dùng email cá nhân (git config --local), commit CỔNG 1 đã sửa tác giả trước khi push.",
+    "(Giữ từ CỔNG 2 v1) Lịch: Q6 (M4 hay M6 AWS khi thiếu giờ) quyết ở checkpoint T-27 sau cổng M3, dùng số giờ thật của M1–M3."
   ],
   "approved_files": [
-    { "path": "docs/plans/po/llm-inference-gateway/tl-decision.json", "sha": "6c060bcfdee04deeb879ccd63f33eb9041a79352" },
-    { "path": "docs/plans/po/llm-inference-gateway/security-scan.json", "sha": "3dd84950a57bca8753ee54ac7bc2d9ab0e4142f3" },
-    { "path": "docs/plans/po/llm-inference-gateway/biz-tech-bridge.json", "sha": "886f6ec6df61ffc8ce815874959107071efebe88" }
+    {
+      "path": "docs/plans/po/llm-inference-gateway/tl-decision.json",
+      "sha": "32bc81695ba809a1ba105b760ebf6666d1b1b38d"
+    },
+    {
+      "path": "docs/plans/po/llm-inference-gateway/security-scan.json",
+      "sha": "bca78ecaf2bde47f01329b523adddde6f5e6cdb7"
+    },
+    {
+      "path": "docs/plans/po/llm-inference-gateway/biz-tech-bridge.json",
+      "sha": "886f6ec6df61ffc8ce815874959107071efebe88"
+    }
   ],
-  "scan_summary": { "verdict": "APPROVE_WITH_CONDITIONS", "blocking_open": 0 }
+  "scan_summary": {
+    "verdict": "APPROVE_WITH_CONDITIONS",
+    "blocking_open": 0
+  }
 }

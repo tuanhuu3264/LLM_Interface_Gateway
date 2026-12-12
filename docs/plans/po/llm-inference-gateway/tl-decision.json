@@ -4,9 +4,9 @@
   "slug": "llm-inference-gateway",
   "mode": "full",
   "mode_reason": "Kế thừa po-decision.json (meta.mode = full).",
-  "version": 2,
+  "version": 3,
   "created_at": "2026-11-28",
-  "updated_at": "2026-11-28",
+  "updated_at": "2026-12-01",
   "status": "ready_for_security_scan",
   "inputs": [
    {
@@ -24,154 +24,290 @@
    {
     "path": "docs/plans/po/llm-inference-gateway/proposal-approval.json",
     "sha": "7de421deed6a0c9511341a287b625c75e1ff7a66"
+   },
+   {
+    "path": "docs/plans/po/llm-inference-gateway/security-scan.json",
+    "sha": "3dd84950a57bca8753ee54ac7bc2d9ab0e4142f3"
+   },
+   {
+    "path": "docs/plans/po/llm-inference-gateway/tl-decision.json (v2, bản được sửa)",
+    "sha": "6c060bcfdee04deeb879ccd63f33eb9041a79352"
    }
   ],
   "validated": "tool"
  },
  "verdict": "CONDITIONAL",
  "project_context": {
-  "stack": "Chưa có mã. Toolchain trên máy dev đã kiểm bằng lệnh: Go 1.26.3, Python 3.12.0, Docker Desktop 29.5.3 (16,6 GB RAM, 24 CPU cho Docker), k6 1.0.0, Terraform 1.12.1, Helm 3.18.6, kubectl 1.33.1. Chưa có kind, Ollama, gcc (CGO_ENABLED=0). Stack đích chốt ở đây: Go net/http + pgx/v5 + goose + go-redis v9 + franz-go + OpenTelemetry/Prometheus; Python cho harness benchmark và test SDK; docker compose ở local; Helm + ArgoCD + KEDA trên kind/EKS; Terraform cho AWS; GitHub Actions + Trivy + GHCR.",
-  "architecture": "Khung bounded-context Owner dựng sẵn: src/contexts/llm_gateway, src/contexts/billing, databases/migrations, helm/ (tất cả rỗng). Kiến trúc đích: gateway Go stateless N replica → backend OpenAI-compatible; Redis Sentinel cho limiter; Postgres với schema gateway (bản ghi bắt đầu, heartbeat, outbox) và schema billing (ledger); relay outbox → Kafka → consumer ledger; job đối soát ba phía.",
+  "stack": "Go 1.26 (go.mod: go 1.26.0; máy dev go1.26.3), net/http stdlib, prometheus/client_golang 1.25, OpenTelemetry 1.47, yaml.v3, goleak; chưa có client Redis (M2 thêm github.com/redis/go-redis/v9 v9.23.x, tra context7). Python 3.12 (pytest SDK, tokgolden), k6 1.0.0, Docker Desktop 29.5.3, Windows 11, CPU i7-14650HX 24 luồng, 32 GB RAM. Stack đích giữ như v2: pgx/v5 + goose, franz-go, Helm + ArgoCD + KEDA, Terraform, GitHub Actions + Trivy + GHCR.",
+  "architecture": "M1 đã có mã (T-01..T-13, T-07 router, T-08 breaker): cmd/gateway + cmd/mockbackend; src/contexts/llm_gateway với ports/ (công khai) và internal/ (riêng: httpapi, sse, upstream, router, breaker, admission, obs, tokenize, idem, platform, singlebackend); app/ là mặt tiền nối dây (app.go:46-94). Tính năng chưa làm nằm sau khoá features.*_impl mặc định noop (CONTRIBUTING 'Architecture rules'). Listener API và ops tách riêng. Kiến trúc đích M2: 3 gateway sau HAProxy, Redis Sentinel cho limiter, limiter cục bộ khi mất Redis; M3 trở đi như v2.",
   "conventions": [
-   "Không có CLAUDE.md/AGENTS.md/CONTRIBUTING/ADR; README rỗng → quy ước do T-01 đặt.",
-   "Commit duy nhất theo Conventional Commits ('docs(plans): …') → giữ quy ước này.",
+   "CONTRIBUTING.md: Conventional Commits, một thay đổi logic mỗi PR, checklist PR (build/vet/test -race/golangci-lint, không log key/prompt, test nhánh lỗi, ADR cho quyết định khó đảo ngược).",
+   "Phân vai cố định (CONTRIBUTING 'Who writes what'): Owner viết internal/limiter (M2), lifecycle, outbox, ledger; AI viết port, noop, test và review. Mỗi task OWNER CORE kết thúc bằng ADR (Q1). Owner xác nhận lại ngày 2026-12-01.",
+   "ADR trong docs/adr (0001 breaker, 0002 router đã accepted; D2, D14 còn TODO).",
    "Tài liệu kế hoạch ở docs/plans/po/<slug>/*.json là bản gốc; HTML sinh bằng tool.",
-   "Phân vai cố định: AI dựng khung, interface, compose, test, CI và review; Owner viết lõi (Redis Lua limiter, ledger + double-entry, outbox/consumer, router/circuit breaker). Mỗi task ghi rõ 'AI scaffold' hay 'OWNER CORE'."
+   "Image compose ghim digest, cổng bind 127.0.0.1, container read_only + cap_drop ALL (deploy/compose/compose.yaml)."
   ],
   "hard_constraints": [
-   "Thứ tự module M1 → M2 → M3 → M5 → M4 → M6, cổng số đo BR-1 giữa các module; khoảng 6 giờ/tuần; mốc thu phạm vi khoảng tuần 18.",
+   "Thứ tự module M1 → M2 → M3 → M5 → M4 → M6, cổng số đo BR-1 giữa các module — ngoại lệ REF-3 cho M1 → M2 (Owner quyết 2026-12-01, cần duyệt ở CỔNG 2); khoảng 6 giờ/tuần; mốc thu phạm vi khoảng tuần 18.",
    "Ngân sách GPU ≤ 100 USD, AWS ≤ 50 USD tổng; môi trường AWS theo buổi, TTL 6 h tự destroy (BR-21).",
    "Ưu tiên Kafka/Postgres/Redis chạy trong cluster thay vì MSK/RDS/ElastiCache, trừ khi chi phí nói khác.",
    "Redis: Sentinel ở local, khoá hash tag theo tenant, limiter cục bộ khi mất Redis, không OLAP (BR-13).",
+   "Điều kiện security-scan cho vòng M2: Redis ACL/mật khẩu cho gateway; sinh/xoay/thu hồi API key ≥ 128 bit, nhiều hash mỗi tenant (S-4, S-9).",
    "Postgres sập → fail-closed (BR-19); ngữ nghĩa Idempotency theo BR-18/BR-19.",
    "Repo công khai trên GitHub; CI GitHub Actions; OIDC tới AWS; cổng Trivy (BR-14).",
    "Máy dev Windows 11; demo một lệnh không cần make/bash trên Windows (AC-27).",
    "Backend chỉ loại tự host OpenAI-compatible (vLLM, Ollama, NIM)."
   ],
   "source_of_truth_order": [
-   "proposal-approval.json (CỔNG 1, commit 5193ae0) + điều kiện kèm theo",
+   "File duyệt CỔNG 1 + điều kiện kèm theo",
+   "File duyệt CỔNG 2 của v2 + điều kiện security-scan v1 (conditions[0..3])",
    "po-decision.json v7 (BR-1..BR-21, UC-1..UC-11, AC-1..AC-54, M-1..M-11)",
    "biz-tech-bridge.json v2 (IO-1..IO-12, R-1..R-14, PC-1..PC-6 CONFIRMED)",
-   "tester-scan.json v5 (U-28, U-29, U-30 chuyển giao)",
-   "Ràng buộc Owner nêu trong phiên tl-decision (phân vai, ngân sách, Redis/Postgres, CI)",
-   "Code — chưa có"
+   "tester-scan.json v5",
+   "Quyết định Owner trong phiên (REF-1, REF-2 ngày 2026-11-28; REF-3 và phân vai ngày 2026-12-01)",
+   "CONTRIBUTING.md, ADR 0001/0002 đã accepted",
+   "Code trên feat/t08-breaker (35ee369) — chỉ cho biết 'đang làm gì'"
   ],
-  "branch_freshness": "Repo local, nhánh master, chưa có remote nên không có nhánh chính để so. Lưu ý: po-decision.json, tester-scan.json, biz-tech-bridge.json chưa được commit (git status: untracked). dw_gate_check vẫn ĐẠT vì hash khớp approved_files, nhưng nên commit chúng để cổng không vỡ nếu file bị sửa hoặc mất."
+  "branch_freshness": "Nhánh feat/t08-breaker hơn master 15 commit, kém origin/master 0 (git rev-list 2026-12-01): M1 chưa merge vào master — nên merge (hoặc mở PR) trước khi tách nhánh M2. Working tree có 6 file sửa comment/khoảng trắng chưa commit (admission.go, httpapi/chat.go, httpapi/httpapi.go, idem.go, platform.go, ports/billing.go) — trùng vùng T-15/T-28/T-29, Owner commit hoặc bỏ trước T-15. bench/results/2026-12-01-35ee369/ chưa track (lần đo không hợp lệ). go test ./... 173 test xanh."
  },
  "current_state": [
   {
-   "component": "Mã gateway Go (src/contexts/llm_gateway)",
-   "status": "MISSING",
-   "evidence": [
-    {
-     "kind": "command",
-     "ref": "ls -la src/contexts/* databases/migrations helm → cả 4 thư mục rỗng"
-    }
-   ],
-   "note": "Không có go.mod, không có package."
-  },
-  {
-   "component": "Mã billing/ledger (src/contexts/billing)",
-   "status": "MISSING",
-   "evidence": [
-    {
-     "kind": "command",
-     "ref": "ls -la src/contexts/billing → rỗng"
-    }
-   ]
-  },
-  {
-   "component": "Migration Postgres (databases/migrations)",
-   "status": "MISSING",
-   "evidence": [
-    {
-     "kind": "command",
-     "ref": "ls -la databases/migrations → rỗng; databases/Readme.md 0 byte"
-    }
-   ]
-  },
-  {
-   "component": "Helm chart (helm/)",
-   "status": "MISSING",
-   "evidence": [
-    {
-     "kind": "command",
-     "ref": "ls -la helm → rỗng"
-    }
-   ]
-  },
-  {
-   "component": "CI (.github/workflows)",
-   "status": "MISSING",
-   "evidence": [
-    {
-     "kind": "command",
-     "ref": "find . -path ./.git -prune -o -print → không có .github"
-    }
-   ]
-  },
-  {
-   "component": "docker compose / Dockerfile / Terraform",
-   "status": "MISSING",
-   "evidence": [
-    {
-     "kind": "command",
-     "ref": "find → không có compose.yaml, Dockerfile, *.tf"
-    }
-   ]
-  },
-  {
-   "component": "README, ADR, design doc",
-   "status": "MISSING",
-   "evidence": [
-    {
-     "kind": "command",
-     "ref": "src/Readme.md 0 byte; không có docs/adr"
-    }
-   ]
-  },
-  {
-   "component": "Tài liệu kế hoạch (po-decision, tester-scan, bridge, approval)",
+   "component": "Gateway M1 (HTTP, SSE relay, router P2C, breaker, backpressure, OTel/Prometheus, ops listener)",
    "status": "EXISTS",
    "evidence": [
     {
+     "kind": "repo",
+     "ref": "src/contexts/llm_gateway/app/app.go:46-144"
+    },
+    {
      "kind": "command",
-     "ref": "git log --oneline → 5193ae0; dw_gate_check proposal → passed=true"
+     "ref": "go test -count=1 ./... (2026-12-01, HEAD 35ee369 + sửa comment chưa commit): 173 test pass trong 24 package"
     }
    ],
-   "note": "Ba JSON đầu vào chưa commit."
+   "note": "T-01..T-13, T-07, T-08 xong; ADR 0001/0002 accepted."
   },
   {
-   "component": "Toolchain dev",
+   "component": "Port Limiter",
+   "status": "PARTIAL",
+   "evidence": [
+    {
+     "kind": "repo",
+     "ref": "src/contexts/llm_gateway/ports/billing.go:34-43",
+     "note": "Limiter chỉ có CheckRequest/Reserve/Refund; Reservation{ID, Tokens}; không có gói, kỳ, trạng thái quota cho header"
+    }
+   ],
+   "note": "Thiếu gói, kỳ, lỗi có kiểu, trạng thái quota cho header, settle chuyển kỳ → T-15."
+  },
+  {
+   "component": "NoopLimiter + porttest.Limiter",
    "status": "EXISTS",
    "evidence": [
     {
-     "kind": "command",
-     "ref": "go version → go1.26.3 windows/amd64; docker 29.5.3 (MemTotal 16,6 GB, 24 CPU); python 3.12.0; k6 v1.0.0; terraform 1.12.1; helm 3.18.6; kubectl 1.33.1"
+     "kind": "repo",
+     "ref": "src/contexts/llm_gateway/ports/noop.go:5-17; ports/porttest/porttest.go:14-28",
+     "note": "NoopLimiter và contract test tối thiểu"
     }
-   ]
+   ],
+   "note": "Contract test tối thiểu; cần bản v2."
   },
   {
-   "component": "kind, Ollama, trình biên dịch C (cgo)",
+   "component": "Gọi limiter trong luồng chat",
+   "status": "PARTIAL",
+   "evidence": [
+    {
+     "kind": "repo",
+     "ref": "src/contexts/llm_gateway/internal/httpapi/chat.go:64-67",
+     "note": "Chỉ gọi CheckRequest, Retry-After cố định 1 s; Reserve/Refund chưa được gọi"
+    },
+    {
+     "kind": "repo",
+     "ref": "src/contexts/llm_gateway/internal/httpapi/chat.go:247-255",
+     "note": "WithinTokens = TotalTokens, OverageTokens bỏ trống, Period lấy theo lúc kết thúc (khớp BR-15)"
+    },
+    {
+     "kind": "doc",
+     "ref": "tl-decision v2 D6/A mục (7): request id → giới hạn body → auth → parse → model → bucket request/s (Redis) → claim (Postgres) → giữ chỗ quota (Redis) → cache → route"
+    }
+   ],
+   "note": "Thứ tự CheckRequest trước Claim đúng D6; Reserve/Refund chưa gọi; không có x-quota-*; within/overage chưa tách → T-29."
+  },
+  {
+   "component": "Mã lỗi quota BR-17",
+   "status": "PARTIAL",
+   "evidence": [
+    {
+     "kind": "repo",
+     "ref": "src/contexts/llm_gateway/apierror/apierror.go:26-37, 79-81",
+     "note": "Mã quota đã có; remaining_tokens và x-quota-* chưa có"
+    }
+   ],
+   "note": "Mã và chính sách Retry-After có; remaining_tokens chưa có."
+  },
+  {
+   "component": "Cấu hình limiter/gói/tenant",
+   "status": "PARTIAL",
+   "evidence": [
+    {
+     "kind": "repo",
+     "ref": "src/contexts/llm_gateway/config/config.go:123-128, 274-276",
+     "note": "features.limiter_impl chỉ nhận noop"
+    },
+    {
+     "kind": "repo",
+     "ref": "src/contexts/llm_gateway/config/config.go:63-67",
+     "note": "Tenant chỉ có một KeySHA256, chưa có gói/hạn"
+    },
+    {
+     "kind": "repo",
+     "ref": "src/contexts/llm_gateway/app/app.go:208-216; config.go:140-152",
+     "note": "Config nạp một lần khi khởi động, KnownFields(true)"
+    }
+   ],
+   "note": "Không có plans, valid_until, nhiều key, nạp lại nóng → T-15, T-28."
+  },
+  {
+   "component": "Xác thực API key",
+   "status": "EXISTS",
+   "evidence": [
+    {
+     "kind": "repo",
+     "ref": "src/contexts/llm_gateway/internal/httpapi/middleware.go:138-158; httpapi.go:47-56",
+     "note": "So sánh sha256 hằng thời gian; danh sách tenant dựng một lần trong httpapi.New"
+    }
+   ],
+   "note": "sha256 + so sánh hằng thời gian; danh sách tenant cố định lúc khởi động."
+  },
+  {
+   "component": "Kiểm subscription hết hạn (AC-37)",
    "status": "MISSING",
    "evidence": [
     {
-     "kind": "command",
-     "ref": "kind/gcc/ollama → command not found; go env CGO_ENABLED → 0"
+     "kind": "repo",
+     "ref": "src/contexts/llm_gateway/config/config.go:63-67",
+     "note": "Tenant chỉ có một KeySHA256, chưa có gói/hạn"
     }
    ],
-   "note": "Ollama chạy bằng image ollama/ollama; kind cài ở M6; các lựa chọn cần cgo bị hạ điểm (D3, D8)."
+   "note": "→ T-28."
   },
   {
-   "component": "Remote GitHub",
+   "component": "Client Redis, script loader",
    "status": "MISSING",
    "evidence": [
     {
-     "kind": "command",
-     "ref": "git remote -v → rỗng"
+     "kind": "repo",
+     "ref": "go.mod (không có go-redis)"
     }
    ],
-   "note": "Cần tạo repo công khai trước T-13 (CI)."
+   "note": "→ T-30."
+  },
+  {
+   "component": "Compose profile ha (Sentinel, 3 gateway, HAProxy, ACL)",
+   "status": "MISSING",
+   "evidence": [
+    {
+     "kind": "repo",
+     "ref": "deploy/compose/compose.yaml:1-8",
+     "note": "Profile ha/data/demo chưa định nghĩa"
+    }
+   ],
+   "note": "→ T-30."
+  },
+  {
+   "component": "Discovery N replica",
+   "status": "PARTIAL",
+   "evidence": [
+    {
+     "kind": "repo",
+     "ref": "src/contexts/llm_gateway/ports/platform.go:17-20",
+     "note": "Port Discovery có, chưa có cài đặt"
+    }
+   ],
+   "note": "Port có, cài đặt chưa → T-31."
+  },
+  {
+   "component": "internal/limiter (Owner)",
+   "status": "MISSING",
+   "evidence": [
+    {
+     "kind": "repo",
+     "ref": "CONTRIBUTING.md bảng 'Who writes what'",
+     "note": "Rate limiter (Lua) internal/limiter: Owner viết (M2); AI viết port, noop, tests"
+    }
+   ],
+   "note": "→ T-16, T-33."
+  },
+  {
+   "component": "Tokenizer BPE thuần Go",
+   "status": "EXISTS",
+   "evidence": [
+    {
+     "kind": "repo",
+     "ref": "README.md mục 'Token counting fallback'",
+     "note": "107 prompt tiếng Việt khớp tuyệt đối với tokenizer Hugging Face"
+    },
+    {
+     "kind": "command",
+     "ref": "go test -run '^$' -bench BenchmarkCountPrompt1000Tokens -benchtime 200x ./src/contexts/llm_gateway/internal/tokenize (2026-12-01, i7-14650HX): 807.716 ns/op cho prompt 1.202 token tiếng Việt"
+    }
+   ],
+   "note": "0,81 ms/1.202 token — quá đắt cho giữ chỗ trên đường nóng (D20)."
+  },
+  {
+   "component": "Test Redis trong CI",
+   "status": "MISSING",
+   "evidence": [
+    {
+     "kind": "repo",
+     "ref": ".github/workflows/ci.yml:46-56",
+     "note": "Job integration chạy go test -race -tags integration ./tests/..., chưa có service Redis"
+    }
+   ],
+   "note": "→ T-32."
+  },
+  {
+   "component": "Số đo M-1 (T-14)",
+   "status": "PARTIAL",
+   "evidence": [
+    {
+     "kind": "command",
+     "ref": "bench/results/2026-12-01-35ee369/*.json (chưa commit)",
+     "note": "run3-direct chỉ 78.469 request, 31 req/s (máy ngủ giữa vòng); p99 gateway run1/run2 = 130/103 ms so với direct 51,7/56,7 ms trên máy chạy chung k6 + gateway + mock"
+    },
+    {
+     "kind": "user",
+     "ref": "Owner (Tuấn) trong phiên 2026-12-01 (điều phối chuyển lại): lần đo M-1 không hợp lệ do máy nhiễu; chuyển sang M2 trước, đo lại T-14 sau; giữ phân vai AI scaffold/review, Owner gõ lõi"
+    }
+   ],
+   "note": "Có số thô nhưng Owner xác định không hợp lệ; đo lại (REF-3)."
+  },
+  {
+   "component": "Điều kiện security cho M2",
+   "status": "MISSING",
+   "evidence": [
+    {
+     "kind": "doc",
+     "ref": "security-scan.json conditions[1] + missing_tasks",
+     "note": "Re-plan M2 phải có Redis ACL/mật khẩu cho gateway; sinh/xoay/thu hồi API key ≥ 128 bit, nhiều hash mỗi tenant (S-4, S-9)"
+    }
+   ],
+   "note": "→ D23/T-28, D24/T-30."
+  },
+  {
+   "component": "Nhánh và working tree",
+   "status": "PARTIAL",
+   "evidence": [
+    {
+     "kind": "command",
+     "ref": "git rev-list --count (2026-12-01)",
+     "note": "feat/t08-breaker hơn master 15 commit, kém origin/master 0; M1 chưa merge vào master"
+    },
+    {
+     "kind": "command",
+     "ref": "git status 2026-12-01",
+     "note": "6 file sửa comment chưa commit: admission.go, httpapi/chat.go, httpapi/httpapi.go, idem.go, platform.go, ports/billing.go; bench/results/ chưa track"
+    }
+   ],
+   "note": "M1 chưa merge master; sửa comment chưa commit trùng vùng M2."
   }
  ],
  "proposal_fit": [
@@ -380,6 +516,75 @@
    "reason": "REF-1 (AC-52: 'ngay' = ≤ 5 s với 3 replica) và REF-2 (AC-47 thêm ca e) đã được Owner xác nhận; ghi ở owner_confirmed_refinements, trình bày ở CỔNG 2, gộp vào po-decision ở lần duyệt lại CỔNG 1 kế tiếp. Không sửa po-decision.json đã duyệt.",
    "gap": "Văn bản po-decision chưa phản ánh hai tinh chỉnh",
    "return_to_po": false
+  },
+  {
+   "ref": "M2 AC-9",
+   "result": "MET",
+   "reason": "D18/A token bucket + fake clock; T-16, test T-32."
+  },
+  {
+   "ref": "M2 AC-10",
+   "result": "MET",
+   "reason": "D19/A giữ chỗ so với 1,1T − used − reserved; D20/A ước lượng (500 token tiếng Việt → 4.615 ≤ 5.000)."
+  },
+  {
+   "ref": "M2 AC-11",
+   "result": "MET",
+   "reason": "Bucket riêng mỗi tenant, Redis O(1); đo p99 ở T-34."
+  },
+  {
+   "ref": "M2 AC-12",
+   "result": "PARTIAL",
+   "reason": "D21/A + D22/A đáp ứng (a)(c); (b) từ chối oan ≤ 5% phụ thuộc độ lệch HAProxy random.",
+   "gap": "Chưa đo; giảm bằng burst/N, kiểm ở T-33."
+  },
+  {
+   "ref": "M2 AC-29",
+   "result": "PARTIAL",
+   "reason": "Sentinel down-after 5000 + FailoverClient; ước 6–10 s ≤ 15 s.",
+   "gap": "Thời gian failover trên Docker Desktop chưa đo (T-33/T-34)."
+  },
+  {
+   "ref": "M2 AC-37",
+   "result": "MET",
+   "reason": "D23/A valid_until + kiểm sau auth (T-28)."
+  },
+  {
+   "ref": "M2 AC-44",
+   "result": "MET",
+   "reason": "D19/A settle cộng vào kỳ kết thúc; fake clock (T-32)."
+  },
+  {
+   "ref": "M2 AC-45",
+   "result": "MET",
+   "reason": "Header từ QuotaState; hard cap Retry-After tới đầu kỳ sau (T-16, T-29)."
+  },
+  {
+   "ref": "M2 AC-53",
+   "result": "MET",
+   "reason": "Từ chối giữ chỗ không ghi gì vào Redis; 429 không có Retry-After (T-29)."
+  },
+  {
+   "ref": "M2 M-8",
+   "result": "MET",
+   "reason": "Ba chế độ đo ở T-34 bằng k6 m2_ratelimit + chaos."
+  },
+  {
+   "ref": "M2 M-1 khi bật limiter",
+   "result": "PARTIAL",
+   "reason": "Thêm 3 round-trip Redis (rate, reserve, settle).",
+   "gap": "Chưa đo; máy đo nhiễu (T-14, T-34)."
+  },
+  {
+   "ref": "M2 BR-1 (REF-3)",
+   "result": "PARTIAL",
+   "reason": "Owner cho bắt đầu M2 trước khi có số M-1 hợp lệ.",
+   "gap": "Lệch BR-1 đã duyệt ở CỔNG 1 — trình duyệt ở CỔNG 2, gộp ở T-27; T-34 chặn tới khi T-14 xong."
+  },
+  {
+   "ref": "M2 security S-4, S-9",
+   "result": "MET",
+   "reason": "D24/A (ACL + secret sinh trong volume), D23/A (key 192 bit, nhiều hash, nạp lại nóng)."
   }
  ],
  "decisions": [
@@ -4987,15 +5192,2370 @@
    },
    "cheapest_validation": "Cổng M5: chạy 1.000 vector thử trên Postgres compose, đo p99 truy vấn.",
    "suggest_adr": false
+  },
+  {
+   "id": "D18",
+   "question": "Thuật toán rate limit (request/s, token/phút) trong Lua và nguồn thời gian cho bucket?",
+   "why_now": "T-16 (Owner) viết Lua ngay sau vòng này; AC-9 đòi chính xác 1,01; AC-44 và Retry-After cần test với fake clock; 3 replica dùng chung Redis.",
+   "constraints": [
+    "AC-9: chấp nhận ≤ giới hạn × thời gian × 1,01 + burst",
+    "BR-17: Retry-After là số giây nguyên > 0",
+    "Mọi khoá của tenant có hash tag {t:<tenant>} (BR-13, IO-5)",
+    "Script nguyên tử, không KEYS *; không request nào chờ Redis > 1 s",
+    "T-16 quality gate: test ranh giới kỳ với fake clock"
+   ],
+   "options": [
+    {
+     "id": "A",
+     "name": "Token bucket trong một HASH mỗi tenant, thời gian do gateway truyền vào (ARGV now_ms) kèm chặn lùi",
+     "description": "Khoá {t:<id>}:rl (HASH: rps_milli, rps_ts, tpm_milli, tpm_ts). rate.lua: nạp lại theo (now − ts) × rate, ts = max(ts cũ, now) để đồng hồ không chạy lùi, trừ 1 request; trả {allowed, retry_after_ms, còn lại}. Bucket token/phút bị trừ trong reserve.lua (D19) theo số giữ chỗ và hoàn phần thừa ở settle. Lưu theo milli-token số nguyên để tránh trôi số thực của Lua. PEXPIRE = 2 × thời gian đầy bucket.",
+     "context": {
+      "why_exists": "UC-3 và glossary của bridge gọi tên 'token bucket trên Redis Lua'; port Clock đã có để fake thời gian; 3 replica trong compose chạy cùng máy nên lệch đồng hồ gần 0.",
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "po-decision AC-9..AC-12, AC-29, AC-37, AC-44, AC-45, AC-53, M-8, BR-11, BR-13, BR-15, BR-17"
+       },
+       {
+        "kind": "doc",
+        "ref": "biz-tech-bridge IO-5 (inputs, errors, edge_cases), R-5, R-6, R-7, glossary 'Chế độ suy giảm'"
+       },
+       {
+        "kind": "repo",
+        "ref": "src/contexts/llm_gateway/ports/platform.go:22-26",
+        "note": "Port Clock cho fake clock"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Testability và độ chính xác: fake clock điều khiển được ranh giới kỳ, Retry-After; một round-trip mỗi kiểm tra.",
+      "sacrifices": "Phụ thuộc đồng hồ các replica (Portability sang K8s nhiều node): lệch 50 ms ở 10 request/s ≈ 0,5 token.",
+      "who_pays": "Owner (viết chặn lùi); tenant chịu sai số nhỏ khi node lệch giờ.",
+      "when_it_hurts": "M6 trên EKS nếu NTP một node nhảy bước lớn.",
+      "worth_it_while": "Lệch đồng hồ giữa replica nhỏ hơn nhiều so với 1/rate (đo ở M6)."
+     },
+     "impact": {
+      "blast_radius": "Gói mới internal/limiter (Owner) + khoá Redis mới; httpapi chỉ đổi giá trị Retry-After (T-29); không đổi hợp đồng API công khai.",
+      "data": "Khoá Redis tạm có TTL; không di trú dữ liệu.",
+      "ops_users": "Thêm 1 round-trip Redis trên đường nóng (khoảng 0,2–1 ms trên Docker Desktop, đo ở T-34); tenant vượt giới hạn nhận 429 kèm Retry-After đúng.",
+      "concurrent_work": "Sửa comment chưa commit ở ports/billing.go và httpapi — phải commit trước T-15/T-29.",
+      "solves": "YES",
+      "evidence": [
+       {
+        "kind": "repo",
+        "ref": "src/contexts/llm_gateway/internal/httpapi/chat.go:64-67",
+        "note": "Chỉ gọi CheckRequest, Retry-After cố định 1 s; Reserve/Refund chưa được gọi"
+       },
+       {
+        "kind": "command",
+        "ref": "git status 2026-12-01",
+        "note": "6 file sửa comment chưa commit: admission.go, httpapi/chat.go, httpapi/httpapi.go, idem.go, platform.go, ports/billing.go; bench/results/ chưa track"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "features.limiter_impl = noop | redis (khoá đã có ở config.go:125) + limiter.quota = on | off (mới, T-15)",
+      "location": "config YAML của gateway (config/examples/gateway.ha.yaml; Helm values ở M6)",
+      "who": "Owner",
+      "default": "noop (mọi profile hiện có giữ noop)",
+      "ramp": "Test đơn vị/tích hợp với Redis thật → profile ha 3 replica → đo M-8 ở T-34 → bật trong profile demo (M3)",
+      "criteria": "AC-9/AC-10/AC-44/AC-45/AC-53 xanh; từ chối oan ≤ 5%; p99 thêm khi bật limiter được ghi ở T-34"
+     },
+     "rollback": {
+      "steps": [
+       "Đổi features.limiter_impl về noop (hoặc limiter.quota=off nếu chỉ phần quota lỗi)",
+       "Khởi động lại lần lượt từng replica (docker compose up -d --force-recreate gateway-ha; K8s rollout ở M6)",
+       "Tuỳ chọn: xoá khoá {t:*} bằng docker compose --profile ha down -v"
+      ],
+      "time_to_rollback": "≤ 5 phút",
+      "irreversible_parts": "Không: Redis chỉ giữ bộ đếm tạm; ledger chưa có ở M2. Request đã bị 429 oan không lấy lại được (client tự retry).",
+      "verification": "Metric limiter_decisions_total{result=\"rejected\"} về 0; response không còn x-quota-*",
+      "trigger": "Từ chối oan > 5% trong 5 phút, hoặc p99 thêm do limiter > 5 ms, hoặc lỗi script; Owner quyết"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "Owner 3–4 h (rate.lua + phần token/phút); AI 1–2 h test",
+      "budget": "0 USD",
+      "resources": "Owner (Lua), AI (test)",
+      "basis": "Script khoảng 40–60 dòng; ước theo T-07/T-08 Owner đã làm"
+     },
+     "quality": {
+      "performance": {
+       "score": 4,
+       "reason": "Một EVALSHA; O(1)"
+      },
+      "reliability": {
+       "score": 4,
+       "reason": "Chặn lùi đồng hồ; TTL tự dọn"
+      },
+      "maintainability": {
+       "score": 4,
+       "reason": "Một khoá mỗi tenant, test được với fake clock"
+      },
+      "scalability": {
+       "score": 4,
+       "reason": "Hash tag sẵn cho Redis Cluster"
+      },
+      "portability": {
+       "score": 3,
+       "reason": "Cần đồng hồ đồng bộ trên K8s"
+      },
+      "security": {
+       "score": "N/A",
+       "reason": "N/A vì không xử lý dữ liệu nhạy cảm; quyền Redis ở D24"
+      }
+     },
+     "risks": [
+      "Đồng hồ node nhảy bước tạo burst ≤ dung lượng bucket",
+      "Sai đơn vị milli-token trong Lua"
+     ],
+     "wrong_if": "Đo ở M6 cho thấy lệch đồng hồ giữa node > 100 ms thường xuyên.",
+     "confidence": {
+      "score": 80,
+      "reason": "Thuật toán chuẩn, đã có Clock port; chưa chạy Lua thật."
+     }
+    },
+    {
+     "id": "B",
+     "name": "Token bucket dùng lệnh TIME của Redis trong script",
+     "description": "Như A nhưng now = redis.call('TIME'); gateway không truyền thời gian.",
+     "context": {
+      "why_exists": "Từ Redis 5 effects replication là mặc định nên TIME dùng được trong script; một nguồn thời gian cho mọi replica.",
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "context7 /redis/docs develop/programmability/eval-intro.md, truy vấn 2026-12-01",
+        "note": "Từ Redis 5 effects replication là mặc định; TIME dùng được trong script"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Một nguồn thời gian, không lo lệch đồng hồ replica (Portability).",
+      "sacrifices": "Testability: không fake được thời gian trên Redis thật; test AC-44/Retry-After phải ngủ thật hoặc tách logic kỳ sang gateway (hai nguồn thời gian).",
+      "who_pays": "AI/Owner viết test chậm hơn; CI lâu hơn.",
+      "when_it_hurts": "Ngay ở T-32/T-16 khi viết test ranh giới kỳ.",
+      "worth_it_while": "Khi chạy nhiều node không đồng bộ NTP."
+     },
+     "impact": {
+      "blast_radius": "Như A.",
+      "data": "Như A.",
+      "ops_users": "Như A; sau failover Sentinel, primary mới có đồng hồ khác (cùng máy ở compose).",
+      "concurrent_work": "Như A.",
+      "solves": "CONDITIONAL",
+      "conditions": [
+       "Kỳ quota vẫn tính bằng đồng hồ gateway (BR-15, fake clock) → hai nguồn thời gian"
+      ],
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "context7 /redis/docs develop/programmability/eval-intro.md, truy vấn 2026-12-01",
+        "note": "Từ Redis 5 effects replication là mặc định; TIME dùng được trong script"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "features.limiter_impl = noop | redis (khoá đã có ở config.go:125) + limiter.quota = on | off (mới, T-15)",
+      "location": "config YAML của gateway (config/examples/gateway.ha.yaml; Helm values ở M6)",
+      "who": "Owner",
+      "default": "noop (mọi profile hiện có giữ noop)",
+      "ramp": "Test đơn vị/tích hợp với Redis thật → profile ha 3 replica → đo M-8 ở T-34 → bật trong profile demo (M3)",
+      "criteria": "AC-9/AC-10/AC-44/AC-45/AC-53 xanh; từ chối oan ≤ 5%; p99 thêm khi bật limiter được ghi ở T-34"
+     },
+     "rollback": {
+      "steps": [
+       "Đổi features.limiter_impl về noop (hoặc limiter.quota=off nếu chỉ phần quota lỗi)",
+       "Khởi động lại lần lượt từng replica (docker compose up -d --force-recreate gateway-ha; K8s rollout ở M6)",
+       "Tuỳ chọn: xoá khoá {t:*} bằng docker compose --profile ha down -v"
+      ],
+      "time_to_rollback": "≤ 5 phút",
+      "irreversible_parts": "Không: Redis chỉ giữ bộ đếm tạm; ledger chưa có ở M2. Request đã bị 429 oan không lấy lại được (client tự retry).",
+      "verification": "Metric limiter_decisions_total{result=\"rejected\"} về 0; response không còn x-quota-*",
+      "trigger": "Từ chối oan > 5% trong 5 phút, hoặc p99 thêm do limiter > 5 ms, hoặc lỗi script; Owner quyết"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "Owner 3–4 h + AI 2–3 h test chạy thời gian thật",
+      "budget": "0 USD",
+      "resources": "Owner, AI"
+     },
+     "quality": {
+      "performance": {
+       "score": 4,
+       "reason": "Như A"
+      },
+      "reliability": {
+       "score": 4,
+       "reason": "Không phụ thuộc đồng hồ replica"
+      },
+      "maintainability": {
+       "score": 3,
+       "reason": "Test chậm, khó tất định"
+      },
+      "portability": {
+       "score": 4,
+       "reason": "Ít phụ thuộc NTP"
+      }
+     },
+     "risks": [
+      "Test phụ thuộc thời gian thực dễ chập chờn"
+     ],
+     "wrong_if": "Có cách fake TIME trên Redis thật (không có).",
+     "confidence": {
+      "score": 70,
+      "reason": "Khả thi nhưng làm khó test đã cam kết."
+     }
+    },
+    {
+     "id": "C",
+     "name": "Cửa sổ cố định INCR + PEXPIRE mỗi giây/mỗi phút",
+     "description": "Đếm request theo khoá {t:<id>}:rps:<giây>; không cần bucket.",
+     "context": {
+      "why_exists": "Mẫu đơn giản nhất, nhiều tài liệu nhập môn dùng.",
+      "evidence": [
+       {
+        "kind": "inference",
+        "ref": "Hiểu biết chung, chưa kiểm trong repo"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Đơn giản (Maintainability), gần như không cần Lua cho request/s.",
+      "sacrifices": "Độ chính xác: cho phép tới 2 × giới hạn quanh ranh cửa sổ; 'burst' mất nghĩa; Retry-After thô; lệch cách gọi tên 'bucket' trong UC-3.",
+      "who_pays": "Tenant khác (burst), Owner (giải thích lệch spec).",
+      "when_it_hurts": "Ngay khi đo M-8 theo giây.",
+      "worth_it_while": "Chỉ khi không cần burst có nghĩa."
+     },
+     "impact": {
+      "blast_radius": "Như A.",
+      "data": "Nhiều khoá ngắn hạn.",
+      "ops_users": "Burst đầu cửa sổ.",
+      "concurrent_work": "Không.",
+      "solves": "CONDITIONAL",
+      "conditions": [
+       "Lệch UC-3 main flow 'kiểm và trừ bucket'"
+      ],
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "po-decision AC-9..AC-12, AC-29, AC-37, AC-44, AC-45, AC-53, M-8, BR-11, BR-13, BR-15, BR-17"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "features.limiter_impl = noop | redis (khoá đã có ở config.go:125) + limiter.quota = on | off (mới, T-15)",
+      "location": "config YAML của gateway (config/examples/gateway.ha.yaml; Helm values ở M6)",
+      "who": "Owner",
+      "default": "noop (mọi profile hiện có giữ noop)",
+      "ramp": "Test đơn vị/tích hợp với Redis thật → profile ha 3 replica → đo M-8 ở T-34 → bật trong profile demo (M3)",
+      "criteria": "AC-9/AC-10/AC-44/AC-45/AC-53 xanh; từ chối oan ≤ 5%; p99 thêm khi bật limiter được ghi ở T-34"
+     },
+     "rollback": {
+      "steps": [
+       "Đổi features.limiter_impl về noop (hoặc limiter.quota=off nếu chỉ phần quota lỗi)",
+       "Khởi động lại lần lượt từng replica (docker compose up -d --force-recreate gateway-ha; K8s rollout ở M6)",
+       "Tuỳ chọn: xoá khoá {t:*} bằng docker compose --profile ha down -v"
+      ],
+      "time_to_rollback": "≤ 5 phút",
+      "irreversible_parts": "Không: Redis chỉ giữ bộ đếm tạm; ledger chưa có ở M2. Request đã bị 429 oan không lấy lại được (client tự retry).",
+      "verification": "Metric limiter_decisions_total{result=\"rejected\"} về 0; response không còn x-quota-*",
+      "trigger": "Từ chối oan > 5% trong 5 phút, hoặc p99 thêm do limiter > 5 ms, hoặc lỗi script; Owner quyết"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "Owner 1–2 h",
+      "budget": "0 USD",
+      "resources": "Owner"
+     },
+     "quality": {
+      "performance": {
+       "score": 4,
+       "reason": "INCR"
+      },
+      "reliability": {
+       "score": 3,
+       "reason": "Burst ranh"
+      },
+      "maintainability": {
+       "score": 5,
+       "reason": "Rất ngắn"
+      }
+     },
+     "risks": [
+      "Không đạt tinh thần burst của AC-9"
+     ],
+     "wrong_if": "PO chấp nhận bỏ khái niệm burst.",
+     "confidence": {
+      "score": 55,
+      "reason": "Qua cổng nhưng lệch spec."
+     }
+    }
+   ],
+   "recommended": "A",
+   "accepted_tradeoff": "Đổi một chút Portability (phụ thuộc đồng hồ replica) lấy Testability với fake clock và một round-trip; Owner viết chặn lùi; kiểm lệch đồng hồ ở M6.",
+   "fallback": {
+    "option": "B",
+    "switch_when": "M6 đo được lệch đồng hồ giữa node > 100 ms hoặc burst bất thường sau NTP step."
+   },
+   "cheapest_validation": "T-32: test fake clock 20 request/s × 60 s với giới hạn 10, burst 10 trên Redis thật → chấp nhận ≤ 616.",
+   "suggest_adr": true
+  },
+  {
+   "id": "D19",
+   "question": "Mô hình quota theo kỳ: giữ chỗ, hoàn trả, gán kỳ theo lúc kết thúc, tách trong/vượt hạn mức và ngữ nghĩa header x-quota-*?",
+   "why_now": "Port Limiter hiện chỉ có Reserve/Refund (billing.go:34-43) và httpapi chưa gọi; T-15 phải chốt hợp đồng trước khi Owner viết Lua.",
+   "constraints": [
+    "BR-11: chặn cứng ở 1,1 × T",
+    "BR-15: kỳ tháng lịch UTC, gán theo lúc request kết thúc",
+    "R-6/AC-53: hoàn trả ≤ 1 s; sau 1 s không còn khoá giữ chỗ treo; 429 trong ≤ 50 ms",
+    "AC-10: 20 request song song không vượt 110.000",
+    "PC-6: tách phần trong hạn mức và phần vượt",
+    "D6/A (7): bucket → claim → giữ chỗ"
+   ],
+   "options": [
+    {
+     "id": "A",
+     "name": "Bộ đếm used/reserved theo kỳ + ZSET giữ chỗ có hạn, quét lười trong Lua; settle chuyển từ kỳ bắt đầu sang kỳ kết thúc",
+     "description": "Mỗi tenant-kỳ: HASH {t:<id>}:q:<YYYY-MM> (used, reserved) và ZSET {t:<id>}:qr:<YYYY-MM> (member '<request_id>:<tokens>', score = hết hạn ms = now + stream.max_duration + 60 s). reserve.lua: quét tối đa 64 mục hết hạn (trừ reserved); nếu used ≥ 1,1T → hard cap; nếu used + reserved + yêu cầu > 1,1T → reservation_exceeded với remaining = max(0, 1,1T − used − reserved); ngược lại reserved += yêu cầu, ZADD, trừ bucket token/phút (D18). settle.lua(reservation, kỳ bắt đầu, kỳ kết thúc, token thật): ZREM ở kỳ bắt đầu (nếu còn) → reserved −=; used(kỳ kết thúc) += token thật; within = max(0, min(thật, T − used_trước)), overage = thật − within; PEXPIREAT khoá kỳ = hết kỳ + 35 ngày. Header x-quota-used-tokens = used đã chốt của kỳ hiện tại lúc giữ chỗ (trước request này), x-quota-limit-tokens = T, x-quota-overage-tokens = max(0, used − T); stream và non-stream giống nhau (Q7). Lỗi trước khi sinh token → settle với 0.",
+     "context": {
+      "why_exists": "R-6 đòi không còn giữ chỗ treo; gateway chết giữa stream (AC-16b ở M3) không được làm rò quota tới hết tháng; UsageEvent đã có WithinTokens/OverageTokens/Period.",
+      "evidence": [
+       {
+        "kind": "repo",
+        "ref": "src/contexts/llm_gateway/ports/billing.go:34-43",
+        "note": "Limiter chỉ có CheckRequest/Reserve/Refund; Reservation{ID, Tokens}; không có gói, kỳ, trạng thái quota cho header"
+       },
+       {
+        "kind": "repo",
+        "ref": "src/contexts/llm_gateway/internal/httpapi/chat.go:247-255",
+        "note": "WithinTokens = TotalTokens, OverageTokens bỏ trống, Period lấy theo lúc kết thúc (khớp BR-15)"
+       },
+       {
+        "kind": "doc",
+        "ref": "biz-tech-bridge IO-5 (inputs, errors, edge_cases), R-5, R-6, R-7, glossary 'Chế độ suy giảm'"
+       },
+       {
+        "kind": "doc",
+        "ref": "biz-tech-bridge PC-6 CONFIRMED: phần trong hạn mức và phần vượt có cờ riêng trong cùng giao dịch"
+       },
+       {
+        "kind": "doc",
+        "ref": "tl-decision v2 D6/A mục (7): request id → giới hạn body → auth → parse → model → bucket request/s (Redis) → claim (Postgres) → giữ chỗ quota (Redis) → cache → route"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Reliability: giữ chỗ của replica chết tự hết hạn ≤ 16 phút; đúng AC-10 khi song song; tách within/overage chính xác cho PC-6.",
+      "sacrifices": "Maintainability: 2 khoá + 2 script mỗi tenant-kỳ, Owner viết thêm khoảng 3 h so với B; trong ≤ 16 phút sau khi một replica chết, tenant thấy phần còn lại nhỏ hơn thật.",
+      "who_pays": "Owner (độ phức tạp Lua); tenant hiếm khi bị 429 reservation oan sau crash.",
+      "when_it_hurts": "Khi gateway crash giữa nhiều stream dài của một tenant gần hết hạn mức.",
+      "worth_it_while": "Crash hiếm và stream tối đa 15 phút (config.go:170)."
+     },
+     "impact": {
+      "blast_radius": "internal/limiter (Owner), ports (T-15), httpapi gọi Reserve/Settle và đặt header (T-29); response thành công thêm 3 header (BR-17 đã duyệt).",
+      "data": "Redis: bộ đếm tạm theo kỳ; ledger (M3) vẫn là nguồn sự thật (IO-5 owner_data).",
+      "ops_users": "Thêm 2 round-trip (reserve, settle); settle nằm trước CompleteWithOutbox nên cộng vào cuối request, không vào TTFT.",
+      "concurrent_work": "Như D18.",
+      "solves": "YES",
+      "evidence": [
+       {
+        "kind": "repo",
+        "ref": "src/contexts/llm_gateway/internal/httpapi/chat.go:247-255",
+        "note": "WithinTokens = TotalTokens, OverageTokens bỏ trống, Period lấy theo lúc kết thúc (khớp BR-15)"
+       },
+       {
+        "kind": "repo",
+        "ref": "src/contexts/llm_gateway/apierror/apierror.go:26-37, 79-81",
+        "note": "Mã quota đã có; remaining_tokens và x-quota-* chưa có"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "features.limiter_impl = noop | redis (khoá đã có ở config.go:125) + limiter.quota = on | off (mới, T-15)",
+      "location": "config YAML của gateway (config/examples/gateway.ha.yaml; Helm values ở M6)",
+      "who": "Owner",
+      "default": "noop (mọi profile hiện có giữ noop)",
+      "ramp": "Test đơn vị/tích hợp với Redis thật → profile ha 3 replica → đo M-8 ở T-34 → bật trong profile demo (M3)",
+      "criteria": "AC-9/AC-10/AC-44/AC-45/AC-53 xanh; từ chối oan ≤ 5%; p99 thêm khi bật limiter được ghi ở T-34"
+     },
+     "rollback": {
+      "steps": [
+       "Đổi features.limiter_impl về noop (hoặc limiter.quota=off nếu chỉ phần quota lỗi)",
+       "Khởi động lại lần lượt từng replica (docker compose up -d --force-recreate gateway-ha; K8s rollout ở M6)",
+       "Tuỳ chọn: xoá khoá {t:*} bằng docker compose --profile ha down -v"
+      ],
+      "time_to_rollback": "≤ 5 phút",
+      "irreversible_parts": "Không: Redis chỉ giữ bộ đếm tạm; ledger chưa có ở M2. Request đã bị 429 oan không lấy lại được (client tự retry).",
+      "verification": "Metric limiter_decisions_total{result=\"rejected\"} về 0; response không còn x-quota-*",
+      "trigger": "Từ chối oan > 5% trong 5 phút, hoặc p99 thêm do limiter > 5 ms, hoặc lỗi script; Owner quyết"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "Owner 6–8 h (reserve.lua, settle.lua, adapter); AI 2–3 h test",
+      "budget": "0 USD",
+      "resources": "Owner, AI",
+      "basis": "Hai script khoảng 60–90 dòng mỗi cái"
+     },
+     "quality": {
+      "reliability": {
+       "score": 5,
+       "reason": "Tự lành khi crash, nguyên tử"
+      },
+      "performance": {
+       "score": 4,
+       "reason": "Quét giới hạn 64 mục mỗi lần"
+      },
+      "maintainability": {
+       "score": 3,
+       "reason": "Nhiều khoá, cần test kỹ"
+      },
+      "observability": {
+       "score": 4,
+       "reason": "Header + metric reserved"
+      },
+      "compatibility": {
+       "score": 5,
+       "reason": "Header đúng BR-17; UsageEvent v1 giữ nguyên"
+      }
+     },
+     "risks": [
+      "Sai sót khi chuyển kỳ trong settle",
+      "Token thật vượt giữ chỗ (backend bỏ qua max_tokens) làm used vượt 1,1T một chút"
+     ],
+     "wrong_if": "Đo cho thấy script > 1 ms ở 1000 request/s.",
+     "confidence": {
+      "score": 78,
+      "reason": "Đáp ứng mọi AC trên giấy; chưa chạy Lua."
+     }
+    },
+    {
+     "id": "B",
+     "name": "Chỉ bộ đếm used/reserved, không lưu từng giữ chỗ",
+     "description": "reserve: reserved += n; settle: reserved −= n, used += thật. Không có hạn cho giữ chỗ.",
+     "context": {
+      "why_exists": "Đơn giản nhất, ít khoá.",
+      "evidence": [
+       {
+        "kind": "inference",
+        "ref": "Hiểu biết chung, chưa kiểm trong repo"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Maintainability, Owner tiết kiệm khoảng 3 h.",
+      "sacrifices": "Reliability: replica chết giữa stream làm rò reserved tới hết kỳ.",
+      "who_pays": "Tenant (quota bị khoá oan tới hết tháng).",
+      "when_it_hurts": "Từ M3 khi test kill -9 (AC-16b).",
+      "worth_it_while": "Không bao giờ crash."
+     },
+     "impact": {
+      "blast_radius": "Như A.",
+      "data": "Như A.",
+      "ops_users": "Rò quota sau crash.",
+      "concurrent_work": "Như A.",
+      "solves": "CONDITIONAL",
+      "conditions": [
+       "Cần job dọn reserved thủ công sau crash"
+      ],
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "biz-tech-bridge IO-5 (inputs, errors, edge_cases), R-5, R-6, R-7, glossary 'Chế độ suy giảm'"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "features.limiter_impl = noop | redis (khoá đã có ở config.go:125) + limiter.quota = on | off (mới, T-15)",
+      "location": "config YAML của gateway (config/examples/gateway.ha.yaml; Helm values ở M6)",
+      "who": "Owner",
+      "default": "noop (mọi profile hiện có giữ noop)",
+      "ramp": "Test đơn vị/tích hợp với Redis thật → profile ha 3 replica → đo M-8 ở T-34 → bật trong profile demo (M3)",
+      "criteria": "AC-9/AC-10/AC-44/AC-45/AC-53 xanh; từ chối oan ≤ 5%; p99 thêm khi bật limiter được ghi ở T-34"
+     },
+     "rollback": {
+      "steps": [
+       "Đổi features.limiter_impl về noop (hoặc limiter.quota=off nếu chỉ phần quota lỗi)",
+       "Khởi động lại lần lượt từng replica (docker compose up -d --force-recreate gateway-ha; K8s rollout ở M6)",
+       "Tuỳ chọn: xoá khoá {t:*} bằng docker compose --profile ha down -v"
+      ],
+      "time_to_rollback": "≤ 5 phút",
+      "irreversible_parts": "Không: Redis chỉ giữ bộ đếm tạm; ledger chưa có ở M2. Request đã bị 429 oan không lấy lại được (client tự retry).",
+      "verification": "Metric limiter_decisions_total{result=\"rejected\"} về 0; response không còn x-quota-*",
+      "trigger": "Từ chối oan > 5% trong 5 phút, hoặc p99 thêm do limiter > 5 ms, hoặc lỗi script; Owner quyết"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "Owner 3–5 h",
+      "budget": "0 USD",
+      "resources": "Owner"
+     },
+     "quality": {
+      "reliability": {
+       "score": 2,
+       "reason": "Rò khi crash"
+      },
+      "maintainability": {
+       "score": 4,
+       "reason": "Ít khoá"
+      }
+     },
+     "risks": [
+      "Trái tinh thần R-6"
+     ],
+     "wrong_if": "Gateway không bao giờ chết giữa stream.",
+     "confidence": {
+      "score": 60,
+      "reason": "Rò rỉ đã biết."
+     }
+    },
+    {
+     "id": "C",
+     "name": "Trừ trước vào used rồi hoàn phần thừa (không có reserved)",
+     "description": "reserve: used += prompt + max_tokens; settle: used −= (giữ chỗ − thật), chuyển kỳ nếu khác.",
+     "context": {
+      "why_exists": "Mẫu 'pre-authorization' quen thuộc ở thanh toán.",
+      "evidence": [
+       {
+        "kind": "inference",
+        "ref": "Hiểu biết chung, chưa kiểm trong repo"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Một bộ đếm.",
+      "sacrifices": "Observability/Compatibility: x-quota-used-tokens gồm cả giữ chỗ của request khác đang chạy nên overage có thể > 0 khi dùng thật < T; rò khi crash như B.",
+      "who_pays": "Tenant đọc header sai; Owner.",
+      "when_it_hurts": "AC-45(a) khi nhiều request song song.",
+      "worth_it_while": "Không cần header chính xác."
+     },
+     "impact": {
+      "blast_radius": "Như A.",
+      "data": "Như A.",
+      "ops_users": "Header nhảy lên xuống.",
+      "concurrent_work": "Như A.",
+      "solves": "CONDITIONAL",
+      "conditions": [
+       "Header không phản ánh dùng thật"
+      ],
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "po-decision AC-9..AC-12, AC-29, AC-37, AC-44, AC-45, AC-53, M-8, BR-11, BR-13, BR-15, BR-17"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "features.limiter_impl = noop | redis (khoá đã có ở config.go:125) + limiter.quota = on | off (mới, T-15)",
+      "location": "config YAML của gateway (config/examples/gateway.ha.yaml; Helm values ở M6)",
+      "who": "Owner",
+      "default": "noop (mọi profile hiện có giữ noop)",
+      "ramp": "Test đơn vị/tích hợp với Redis thật → profile ha 3 replica → đo M-8 ở T-34 → bật trong profile demo (M3)",
+      "criteria": "AC-9/AC-10/AC-44/AC-45/AC-53 xanh; từ chối oan ≤ 5%; p99 thêm khi bật limiter được ghi ở T-34"
+     },
+     "rollback": {
+      "steps": [
+       "Đổi features.limiter_impl về noop (hoặc limiter.quota=off nếu chỉ phần quota lỗi)",
+       "Khởi động lại lần lượt từng replica (docker compose up -d --force-recreate gateway-ha; K8s rollout ở M6)",
+       "Tuỳ chọn: xoá khoá {t:*} bằng docker compose --profile ha down -v"
+      ],
+      "time_to_rollback": "≤ 5 phút",
+      "irreversible_parts": "Không: Redis chỉ giữ bộ đếm tạm; ledger chưa có ở M2. Request đã bị 429 oan không lấy lại được (client tự retry).",
+      "verification": "Metric limiter_decisions_total{result=\"rejected\"} về 0; response không còn x-quota-*",
+      "trigger": "Từ chối oan > 5% trong 5 phút, hoặc p99 thêm do limiter > 5 ms, hoặc lỗi script; Owner quyết"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "Owner 4–5 h",
+      "budget": "0 USD",
+      "resources": "Owner"
+     },
+     "quality": {
+      "observability": {
+       "score": 2,
+       "reason": "Header lẫn giữ chỗ"
+      },
+      "reliability": {
+       "score": 2,
+       "reason": "Rò khi crash"
+      }
+     },
+     "risks": [
+      "Lệch PC-6 khi tách within/overage"
+     ],
+     "wrong_if": "PO chấp nhận header gần đúng.",
+     "confidence": {
+      "score": 55,
+      "reason": "Hai điểm yếu đã biết."
+     }
+    }
+   ],
+   "recommended": "A",
+   "accepted_tradeoff": "Chấp nhận thêm khoảng 3 h công Owner và 2 khoá Redis mỗi tenant-kỳ để giữ chỗ tự hết hạn sau crash và header phản ánh dùng thật; tenant có thể thấy phần còn lại nhỏ hơn trong ≤ 16 phút sau một crash.",
+   "fallback": {
+    "option": "B",
+    "switch_when": "Script reserve/settle vượt 1 ms ở 1000 request/s và không tối ưu được (khi đó thêm job dọn reserved)."
+   },
+   "cheapest_validation": "T-32: test AC-10 20 goroutine reserve/settle trên Redis thật + test giữ chỗ hết hạn sau khi giả lập replica chết.",
+   "suggest_adr": true
+  },
+  {
+   "id": "D20",
+   "question": "Ước lượng số token prompt thế nào khi giữ chỗ (prompt + max_tokens) trước khi gọi backend?",
+   "why_now": "Giữ chỗ phải có trước khi gọi backend (R-6); usage.fallback trong compose đang 'off' nên tokenizer không có sẵn ở đường nóng.",
+   "constraints": [
+    "R-6: giữ chỗ = prompt + max_tokens (mặc định theo model)",
+    "M-1: p99 thêm ≤ 5 ms",
+    "AC-10: prompt 500 + max_tokens 4.000 phải được phục vụ khi còn 5.000",
+    "config/examples/gateway.compose.yaml: usage.fallback 'off'"
+   ],
+   "options": [
+    {
+     "id": "A",
+     "name": "Ước lượng theo byte: ceil(tổng byte nội dung / k) + 4 mỗi message, k cấu hình (mặc định 3); settle sửa bằng usage thật",
+     "description": "Hàm thuần trong httpapi (T-29), O(n) đếm byte; limiter.prompt_bytes_per_token = 3. Metric reservation_estimate_ratio (prompt thật / ước lượng) để chỉnh k.",
+     "context": {
+      "why_exists": "Đo trên máy: tiếng Việt 3,69 byte/token, tiếng Anh khoảng 4; k = 3 thiên về dư một chút cho cả hai. Tokenizer tốn 0,81 ms cho 1.202 token.",
+      "evidence": [
+       {
+        "kind": "command",
+        "ref": "node (2026-12-01): câu benchmark × 60 = 4.440 byte UTF-8 / 1.202 token = 3,69 byte/token; 3.480 ký tự = 2,9 ký tự/token"
+       },
+       {
+        "kind": "command",
+        "ref": "go test -run '^$' -bench BenchmarkCountPrompt1000Tokens -benchtime 200x ./src/contexts/llm_gateway/internal/tokenize (2026-12-01, i7-14650HX): 807.716 ns/op cho prompt 1.202 token tiếng Việt"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Performance: gần 0 CPU, không cần file tokenizer.",
+      "sacrifices": "Độ chính xác với code/JSON/emoji (byte/token < 3) → giữ chỗ thiếu, tổng có thể vượt 1,1T một chút.",
+      "who_pays": "Nghiệp vụ: vượt chặn cứng nhỏ (vẫn tính tiền theo token thật).",
+      "when_it_hurts": "Tenant gửi prompt rất dài toàn ký hiệu/mã.",
+      "worth_it_while": "reservation_estimate_ratio p95 ≤ 1,2."
+     },
+     "impact": {
+      "blast_radius": "Một hàm trong httpapi; không đổi API.",
+      "data": "Không.",
+      "ops_users": "Không thêm độ trễ đáng kể.",
+      "concurrent_work": "Không.",
+      "solves": "YES",
+      "conditions": [
+       "AC-10: prompt 500 token tiếng Việt ≈ 1.845 byte → ước 615 + 4.000 = 4.615 ≤ 5.000"
+      ],
+      "evidence": [
+       {
+        "kind": "command",
+        "ref": "node (2026-12-01): câu benchmark × 60 = 4.440 byte UTF-8 / 1.202 token = 3,69 byte/token; 3.480 ký tự = 2,9 ký tự/token"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "limiter.prompt_bytes_per_token (k)",
+      "location": "config YAML",
+      "who": "Owner",
+      "default": "3",
+      "ramp": "Chỉnh theo metric reservation_estimate_ratio",
+      "criteria": "p95 ratio ≤ 1,2"
+     },
+     "rollback": {
+      "steps": [
+       "Đổi k (vd 2 để dư hơn) rồi khởi động lại replica"
+      ],
+      "time_to_rollback": "≤ 5 phút",
+      "irreversible_parts": "Không.",
+      "verification": "Metric ratio",
+      "trigger": "Vượt 1,1T > 1% tenant/kỳ"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "AI 0,5–1 h (trong T-29)",
+      "budget": "0 USD",
+      "resources": "AI"
+     },
+     "quality": {
+      "performance": {
+       "score": 5,
+       "reason": "Vài trăm ns"
+      },
+      "reliability": {
+       "score": 3,
+       "reason": "Ước lượng"
+      },
+      "observability": {
+       "score": 4,
+       "reason": "Có metric ratio"
+      },
+      "maintainability": {
+       "score": 5,
+       "reason": "Một hàm"
+      }
+     },
+     "risks": [
+      "Ngôn ngữ/định dạng có byte/token thấp làm giữ chỗ thiếu"
+     ],
+     "wrong_if": "Metric cho thấy ratio p95 > 1,5 với lưu lượng thật.",
+     "confidence": {
+      "score": 78,
+      "reason": "Có số đo cho tiếng Việt; chưa đo tiếng Anh/mã trên tokenizer này."
+     }
+    },
+    {
+     "id": "B",
+     "name": "Đếm bằng tokenizer BPE thuần Go (D3) cho mọi request khi bật limiter",
+     "description": "Bắt buộc usage.fallback = tokenizer và tokenizer_path khi limiter_impl = redis.",
+     "context": {
+      "why_exists": "Tokenizer đã có và khớp tuyệt đối 107 prompt (README).",
+      "evidence": [
+       {
+        "kind": "repo",
+        "ref": "README.md mục 'Token counting fallback'",
+        "note": "107 prompt tiếng Việt khớp tuyệt đối với tokenizer Hugging Face"
+       },
+       {
+        "kind": "command",
+        "ref": "go test -run '^$' -bench BenchmarkCountPrompt1000Tokens -benchtime 200x ./src/contexts/llm_gateway/internal/tokenize (2026-12-01, i7-14650HX): 807.716 ns/op cho prompt 1.202 token tiếng Việt"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Độ chính xác cho họ Qwen.",
+      "sacrifices": "Performance: 0,81 ms/1.202 token, tăng tuyến tính (prompt 8k ≈ 5 ms) — ăn gần hết ngân sách M-1; container cần file tokenizer.",
+      "who_pays": "M-1, người vận hành (mount file).",
+      "when_it_hurts": "Ngay khi đo M-1 bật limiter.",
+      "worth_it_while": "Prompt ngắn và một họ model."
+     },
+     "impact": {
+      "blast_radius": "httpapi + cấu hình compose.",
+      "data": "Không.",
+      "ops_users": "Thêm 0,8–5 ms mỗi request.",
+      "concurrent_work": "Không.",
+      "solves": "CONDITIONAL",
+      "conditions": [
+       "M-1 có thể không đạt"
+      ],
+      "evidence": [
+       {
+        "kind": "command",
+        "ref": "go test -run '^$' -bench BenchmarkCountPrompt1000Tokens -benchtime 200x ./src/contexts/llm_gateway/internal/tokenize (2026-12-01, i7-14650HX): 807.716 ns/op cho prompt 1.202 token tiếng Việt"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "limiter.prompt_estimator = bytes | tokenizer",
+      "location": "config YAML",
+      "who": "Owner",
+      "default": "bytes",
+      "ramp": "Bật cho tenant thử",
+      "criteria": "p99 thêm"
+     },
+     "rollback": {
+      "steps": [
+       "Đổi về bytes, khởi động lại"
+      ],
+      "time_to_rollback": "≤ 5 phút",
+      "irreversible_parts": "Không.",
+      "verification": "p99",
+      "trigger": "p99 thêm > 5 ms"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "AI 1–2 h",
+      "budget": "0 USD",
+      "resources": "AI"
+     },
+     "quality": {
+      "performance": {
+       "score": 2,
+       "reason": "Đo 0,81 ms/1,2k token"
+      },
+      "reliability": {
+       "score": 4,
+       "reason": "Chính xác"
+      }
+     },
+     "risks": [
+      "Không có tokenizer cho model khác họ"
+     ],
+     "wrong_if": "Prompt luôn ngắn (< 300 token).",
+     "confidence": {
+      "score": 55,
+      "reason": "Có số đo cho thấy chi phí lớn."
+     }
+    },
+    {
+     "id": "C",
+     "name": "Cận trên theo byte (token ≤ byte với BPE mức byte)",
+     "description": "Ước = tổng byte; không bao giờ giữ chỗ thiếu.",
+     "context": {
+      "why_exists": "An toàn nhất cho chặn cứng.",
+      "evidence": [
+       {
+        "kind": "command",
+        "ref": "node (2026-12-01): câu benchmark × 60 = 4.440 byte UTF-8 / 1.202 token = 3,69 byte/token; 3.480 ký tự = 2,9 ký tự/token"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Không bao giờ vượt 1,1T do ước lượng.",
+      "sacrifices": "Dư 3,7 lần với tiếng Việt → 429 oan.",
+      "who_pays": "Tenant.",
+      "when_it_hurts": "Ngay ở AC-10.",
+      "worth_it_while": "Không."
+     },
+     "impact": {
+      "blast_radius": "Như A.",
+      "data": "Không.",
+      "ops_users": "429 quota_reservation_exceeded oan.",
+      "concurrent_work": "Không.",
+      "solves": "NO",
+      "conditions": [
+       "AC-10: 1.845 + 4.000 = 5.845 > 5.000 → từ chối oan, trái AC-10"
+      ],
+      "evidence": [
+       {
+        "kind": "command",
+        "ref": "node (2026-12-01): câu benchmark × 60 = 4.440 byte UTF-8 / 1.202 token = 3,69 byte/token; 3.480 ký tự = 2,9 ký tự/token"
+       },
+       {
+        "kind": "doc",
+        "ref": "po-decision AC-9..AC-12, AC-29, AC-37, AC-44, AC-45, AC-53, M-8, BR-11, BR-13, BR-15, BR-17"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "limiter.prompt_bytes_per_token = 1",
+      "location": "config",
+      "who": "Owner",
+      "default": "không dùng",
+      "ramp": "—",
+      "criteria": "—"
+     },
+     "rollback": {
+      "steps": [
+       "Đổi k"
+      ],
+      "time_to_rollback": "≤ 5 phút",
+      "irreversible_parts": "Không.",
+      "verification": "—",
+      "trigger": "—"
+     },
+     "gates_passed": {
+      "impact": false,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "AI 0,5 h",
+      "budget": "0 USD",
+      "resources": "AI"
+     },
+     "quality": {
+      "reliability": {
+       "score": 2,
+       "reason": "429 oan"
+      }
+     },
+     "risks": [
+      "Trái AC-10"
+     ],
+     "wrong_if": "—",
+     "confidence": {
+      "score": 20,
+      "reason": "Không qua cổng Impact."
+     }
+    }
+   ],
+   "recommended": "A",
+   "accepted_tradeoff": "Đổi độ chính xác giữ chỗ lấy Performance trên đường nóng: có thể vượt chặn cứng 1,1T một chút với prompt nhiều ký hiệu; settle luôn ghi token thật và metric ratio cho biết khi nào chỉnh k.",
+   "fallback": {
+    "option": "B",
+    "switch_when": "reservation_estimate_ratio p95 > 1,5 với lưu lượng đo ở T-34 và p99 thêm còn dư ngân sách."
+   },
+   "cheapest_validation": "T-29: test bảng với 3 prompt (Việt, Anh, JSON) so ước lượng với tokenizer.",
+   "suggest_adr": false
+  },
+  {
+   "id": "D21",
+   "question": "Chế độ suy giảm: phát hiện lỗi Redis, chuyển sang limiter cục bộ, quay về phân tán và xử lý quota khi mất Redis?",
+   "why_now": "AC-12 và AC-29 là AC M2; T-33 (Owner) viết máy trạng thái; quyết định ảnh hưởng timeout của redisx (T-30).",
+   "constraints": [
+    "BR-13/R-7: limiter cục bộ = giới hạn / N, lệch ≤ 10%, từ chối oan ≤ 5%",
+    "Không request nào chờ Redis > 1 s",
+    "AC-12(c): N đổi ≤ 30 s; quay về phân tán ≤ 30 s",
+    "AC-29: ghi được vào primary mới ≤ 15 s",
+    "R-5 ngoại lệ: suy giảm có thể vượt 1,1T, đối soát liệt kê"
+   ],
+   "options": [
+    {
+     "id": "A",
+     "name": "Timeout ngắn mỗi lệnh + máy trạng thái (lỗi đầu → suy giảm; dò 1 s, 3 lần OK → phân tán) + bucket cục bộ limit/N + quota theo ảnh chụp cuối, không ghi bù",
+     "description": "Mỗi lệnh Redis có deadline 150 ms, MaxRetries 0 trên đường nóng. Lỗi/timeout đầu tiên → degraded; khi degraded không gọi Redis trên đường nóng; goroutine dò PING mỗi 1 s, 3 lần liên tiếp OK → distributed. Bucket cục bộ mỗi tenant: rate = limit/N, burst = max(1, burst/N), N từ Discovery (D22). Quota: dùng ảnh chụp used/T cuối cùng từ Redis + phần dùng cục bộ từ lúc suy giảm; header lấy từ ảnh chụp; không ghi bù khi Redis về (đối soát M3 bắt, Q8). Metric limiter_degraded, limiter_mode_transitions_total; log WARN mỗi lần chuyển.",
+     "context": {
+      "why_exists": "Owner đã viết máy trạng thái cục bộ cho breaker (ADR 0001) — cùng mẫu; BR-13 đã chốt limiter cục bộ.",
+      "evidence": [
+       {
+        "kind": "repo",
+        "ref": "docs/adr/0001-circuit-breaker.md:125-131",
+        "note": "Breaker giữ trạng thái cục bộ; Redis chỉ dành cho trạng thái chung như rate limiter"
+       },
+       {
+        "kind": "doc",
+        "ref": "biz-tech-bridge IO-5 (inputs, errors, edge_cases), R-5, R-6, R-7, glossary 'Chế độ suy giảm'"
+       },
+       {
+        "kind": "doc",
+        "ref": "po-decision AC-9..AC-12, AC-29, AC-37, AC-44, AC-45, AC-53, M-8, BR-11, BR-13, BR-15, BR-17"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Availability và độ trễ bị chặn (≤ 150 ms một lần khi Redis vừa chết, sau đó 0).",
+      "sacrifices": "Độ chính xác quota khi mất Redis: phần dùng trong lúc suy giảm không vào bộ đếm Redis tới khi có đối soát M3; tenant có thể vượt 1,1T.",
+      "who_pays": "Nghiệp vụ (quota rò trong sự cố), Owner (máy trạng thái).",
+      "when_it_hurts": "Redis mất lâu gần cuối kỳ.",
+      "worth_it_while": "Sự cố Redis ngắn (phút) và M3 có đối soát."
+     },
+     "impact": {
+      "blast_radius": "internal/limiter (Owner), cấu hình timeout redisx (T-30), discovery (T-31).",
+      "data": "Không ghi gì khi suy giảm.",
+      "ops_users": "Tenant có thể bị 429 oan ≤ 5% khi phân phối lệch; operator thấy metric + log.",
+      "concurrent_work": "Không.",
+      "solves": "YES",
+      "conditions": [
+       "AC-12(b) từ chối oan ≤ 5% phụ thuộc độ lệch của HAProxy random — đo ở T-33"
+      ],
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "po-decision AC-9..AC-12, AC-29, AC-37, AC-44, AC-45, AC-53, M-8, BR-11, BR-13, BR-15, BR-17"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "limiter.degraded.mode = local | open (open = cho qua khi mất Redis, chỉ dùng để rollback)",
+      "location": "config YAML",
+      "who": "Owner",
+      "default": "local khi limiter_impl = redis",
+      "ramp": "Test với proxy cắt kết nối → chaos profile ha → T-34",
+      "criteria": "AC-12 (a)(b)(c), AC-29 trong biên"
+     },
+     "rollback": {
+      "steps": [
+       "Đổi limiter.degraded.mode = open hoặc limiter_impl = noop",
+       "Khởi động lại từng replica"
+      ],
+      "time_to_rollback": "≤ 5 phút",
+      "irreversible_parts": "Không: không có dữ liệu ghi trong lúc suy giảm.",
+      "verification": "Metric limiter_degraded và 429",
+      "trigger": "Flapping > 1 lần chuyển/3 s hoặc từ chối oan > 5%"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "Owner 6–8 h; AI 2 h test",
+      "budget": "0 USD",
+      "resources": "Owner, AI"
+     },
+     "quality": {
+      "reliability": {
+       "score": 4,
+       "reason": "Có biên, không chờ"
+      },
+      "performance": {
+       "score": 5,
+       "reason": "Không gọi Redis khi suy giảm"
+      },
+      "observability": {
+       "score": 4,
+       "reason": "Metric + log chuyển trạng thái"
+      },
+      "maintainability": {
+       "score": 3,
+       "reason": "Máy trạng thái + đồng bộ"
+      }
+     },
+     "risks": [
+      "Từ chối oan > 5% ở AC-12(b) do random lệch",
+      "Flapping khi Redis chập chờn"
+     ],
+     "wrong_if": "AC-12(b) đo được từ chối oan > 5% sau khi chỉnh burst/N.",
+     "confidence": {
+      "score": 76,
+      "reason": "Mẫu đã làm ở breaker; độ lệch phân phối và thời gian failover trên Docker Desktop chưa đo."
+     }
+    },
+    {
+     "id": "B",
+     "name": "Như A + ghi bù phần dùng trong lúc suy giảm vào bộ đếm kỳ khi Redis về (idempotent bằng mã lần ghi)",
+     "description": "Mỗi replica gom token thật theo tenant-kỳ khi suy giảm; khi về phân tán chạy replay.lua với SET NX '<replica>:<epoch>' để không cộng hai lần.",
+     "context": {
+      "why_exists": "Giữ quota chính xác mà không chờ đối soát M3.",
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "biz-tech-bridge IO-5 (inputs, errors, edge_cases), R-5, R-6, R-7, glossary 'Chế độ suy giảm'"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Độ chính xác quota sau sự cố.",
+      "sacrifices": "Owner thêm 3–4 h; rủi ro cộng đôi nếu sai idempotency.",
+      "who_pays": "Owner.",
+      "when_it_hurts": "Khi replica chết trước khi ghi bù (mất phần đó).",
+      "worth_it_while": "Sự cố dài hoặc M3 chậm."
+     },
+     "impact": {
+      "blast_radius": "Như A + 1 script.",
+      "data": "Ghi bù vào bộ đếm Redis.",
+      "ops_users": "Như A.",
+      "concurrent_work": "Không.",
+      "solves": "YES",
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "biz-tech-bridge IO-5 (inputs, errors, edge_cases), R-5, R-6, R-7, glossary 'Chế độ suy giảm'"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "limiter.degraded.replay = on | off",
+      "location": "config YAML",
+      "who": "Owner",
+      "default": "off",
+      "ramp": "Bật sau khi A ổn định",
+      "criteria": "Không cộng đôi trong test"
+     },
+     "rollback": {
+      "steps": [
+       "replay = off, khởi động lại"
+      ],
+      "time_to_rollback": "≤ 5 phút",
+      "irreversible_parts": "Phần đã cộng vào bộ đếm Redis (tạm, hết kỳ tự hết hạn).",
+      "verification": "So bộ đếm với tổng usage event",
+      "trigger": "Cộng đôi phát hiện trong test"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "Owner 9–12 h",
+      "budget": "0 USD",
+      "resources": "Owner"
+     },
+     "quality": {
+      "reliability": {
+       "score": 4,
+       "reason": "Chính xác hơn"
+      },
+      "maintainability": {
+       "score": 2,
+       "reason": "Thêm trạng thái"
+      }
+     },
+     "risks": [
+      "Cộng đôi"
+     ],
+     "wrong_if": "Sự cố Redis luôn ngắn.",
+     "confidence": {
+      "score": 70,
+      "reason": "Thêm độ phức tạp chưa cần ở M2."
+     }
+    },
+    {
+     "id": "C",
+     "name": "Fail-closed (mất Redis → từ chối) hoặc fail-open không giới hạn",
+     "description": "Fail-closed: 503/429 khi Redis lỗi. Fail-open: cho qua mọi request.",
+     "context": {
+      "why_exists": "Hai cách đơn giản nhất; fail-closed thường dùng khi tiền quan trọng hơn sẵn sàng.",
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "po-decision AC-9..AC-12, AC-29, AC-37, AC-44, AC-45, AC-53, M-8, BR-11, BR-13, BR-15, BR-17"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Đơn giản.",
+      "sacrifices": "Fail-closed trái BR-13 (phải vẫn phục vụ); fail-open trái AC-12(a) (≤ 30 × 60 × 1,10).",
+      "who_pays": "Tenant / nghiệp vụ.",
+      "when_it_hurts": "Mỗi sự cố Redis.",
+      "worth_it_while": "Không."
+     },
+     "impact": {
+      "blast_radius": "Như A.",
+      "data": "Không.",
+      "ops_users": "Mất dịch vụ hoặc mất giới hạn.",
+      "concurrent_work": "Không.",
+      "solves": "NO",
+      "conditions": [
+       "Trái BR-13 / AC-12"
+      ],
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "po-decision AC-9..AC-12, AC-29, AC-37, AC-44, AC-45, AC-53, M-8, BR-11, BR-13, BR-15, BR-17"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "limiter.degraded.mode",
+      "location": "config",
+      "who": "Owner",
+      "default": "—",
+      "ramp": "—",
+      "criteria": "—"
+     },
+     "rollback": {
+      "steps": [
+       "Đổi mode"
+      ],
+      "time_to_rollback": "≤ 5 phút",
+      "irreversible_parts": "Không.",
+      "verification": "—",
+      "trigger": "—"
+     },
+     "gates_passed": {
+      "impact": false,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "Owner 1 h",
+      "budget": "0 USD",
+      "resources": "Owner"
+     },
+     "quality": {
+      "reliability": {
+       "score": 1,
+       "reason": "Trái BR"
+      }
+     },
+     "risks": [
+      "Trái BR-13"
+     ],
+     "wrong_if": "—",
+     "confidence": {
+      "score": 10,
+      "reason": "Không qua cổng Impact; 'open' chỉ giữ làm công tắc rollback tạm thời."
+     }
+    }
+   ],
+   "recommended": "A",
+   "accepted_tradeoff": "Chấp nhận quota rò trong lúc mất Redis (không ghi bù ở M2, đối soát M3 liệt kê) để giữ máy trạng thái đơn giản và độ trễ bị chặn; Owner có thể bật B sau nếu Q8 trả lời cần.",
+   "fallback": {
+    "option": "B",
+    "switch_when": "Owner trả lời Q8 là cần quota chính xác ngay ở M2, hoặc M3 bị lùi sau tuần 12."
+   },
+   "cheapest_validation": "T-32: test với proxy TCP bật/tắt giữa limiter và Redis thật + fake discovery, đo thời gian chuyển và tổng chấp nhận.",
+   "suggest_adr": true
+  },
+  {
+   "id": "D22",
+   "question": "Limiter cục bộ lấy số replica N từ đâu (AC-12c: đổi 3 → 4 trong ≤ 30 s khi Redis đang mất)?",
+   "why_now": "Port Discovery đã có nhưng chưa có cài đặt (platform.go:17-20); T-31 làm trước T-33.",
+   "constraints": [
+    "AC-12(c) xảy ra khi mọi node Redis đã dừng",
+    "Compose (D10) bây giờ, K8s headless Service ở M6",
+    "Không thêm thành phần hạ tầng mới nếu không cần"
+   ],
+   "options": [
+    {
+     "id": "A",
+     "name": "DNS: tra tên service mỗi 5 s, N = số IP khác nhau, giữ giá trị tốt cuối, tối thiểu 1",
+     "description": "internal/discovery.DNS dùng net.Resolver.LookupHost(limiter.discovery.dns_name); compose trả nhiều bản ghi A khi scale; K8s headless Service trả IP pod sẵn sàng — một cài đặt cho cả hai.",
+     "context": {
+      "why_exists": "D10/A đã ghi DNS của Docker trả nhiều IP; headless Service K8s cùng cơ chế.",
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "tl-decision v2 D10/A trade-off: 'DNS của Docker trả nhiều IP' cho AC-12(c)"
+       },
+       {
+        "kind": "repo",
+        "ref": "src/contexts/llm_gateway/ports/platform.go:17-20",
+        "note": "Port Discovery có, chưa có cài đặt"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Portability: một cài đặt compose + K8s, không phụ thuộc Redis.",
+      "sacrifices": "Docker DNS gồm cả container đang khởi động → N tạm cao hơn thật → giới hạn cục bộ chặt hơn vài giây.",
+      "who_pays": "Tenant (429 oan ngắn) khi vừa scale lúc Redis mất.",
+      "when_it_hurts": "Đúng ca AC-12(c).",
+      "worth_it_while": "Khoảng lệch ≤ 1 chu kỳ 5 s."
+     },
+     "impact": {
+      "blast_radius": "Gói mới internal/discovery; không đổi API.",
+      "data": "Không.",
+      "ops_users": "Một lần tra DNS mỗi 5 s.",
+      "concurrent_work": "Không.",
+      "solves": "YES",
+      "conditions": [
+       "Kiểm Docker DNS trả đủ IP khi --scale (T-30/T-31)"
+      ],
+      "evidence": [
+       {
+        "kind": "inference",
+        "ref": "Docker embedded DNS trả nhiều bản ghi A cho tên service khi scale — cần kiểm bằng getent hosts trong container"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "limiter.discovery.dns_name (rỗng → limiter.discovery.static_replicas)",
+      "location": "config YAML",
+      "who": "Owner",
+      "default": "static_replicas = 1 khi không cấu hình DNS",
+      "ramp": "Bật trong gateway.ha.yaml",
+      "criteria": "gateway_peers = số replica thật"
+     },
+     "rollback": {
+      "steps": [
+       "Xoá dns_name, đặt static_replicas, khởi động lại"
+      ],
+      "time_to_rollback": "≤ 5 phút",
+      "irreversible_parts": "Không.",
+      "verification": "Metric gateway_peers",
+      "trigger": "N sai kéo dài > 30 s"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "AI 1–2 h",
+      "budget": "0 USD",
+      "resources": "AI"
+     },
+     "quality": {
+      "portability": {
+       "score": 5,
+       "reason": "Compose + K8s"
+      },
+      "reliability": {
+       "score": 4,
+       "reason": "Giữ giá trị tốt cuối"
+      },
+      "maintainability": {
+       "score": 5,
+       "reason": "Khoảng 60 dòng"
+      }
+     },
+     "risks": [
+      "Docker Desktop DNS có hành vi khác Linux"
+     ],
+     "wrong_if": "getent hosts gateway-ha trong container không trả đủ IP sau --scale.",
+     "confidence": {
+      "score": 80,
+      "reason": "Cơ chế phổ biến; chưa kiểm trên Docker Desktop của máy này."
+     }
+    },
+    {
+     "id": "B",
+     "name": "N tĩnh trong cấu hình",
+     "description": "limiter.discovery.static_replicas = 3.",
+     "context": {
+      "why_exists": "Đơn giản nhất.",
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "po-decision AC-9..AC-12, AC-29, AC-37, AC-44, AC-45, AC-53, M-8, BR-11, BR-13, BR-15, BR-17"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Không code.",
+      "sacrifices": "Không tự cập nhật khi scale.",
+      "who_pays": "Operator.",
+      "when_it_hurts": "AC-12(c).",
+      "worth_it_while": "Không scale."
+     },
+     "impact": {
+      "blast_radius": "Config.",
+      "data": "Không.",
+      "ops_users": "Phải sửa config + restart khi scale.",
+      "concurrent_work": "Không.",
+      "solves": "NO",
+      "conditions": [
+       "Trái AC-12(c) (tự đổi ≤ 30 s)"
+      ],
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "po-decision AC-9..AC-12, AC-29, AC-37, AC-44, AC-45, AC-53, M-8, BR-11, BR-13, BR-15, BR-17"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "limiter.discovery.static_replicas",
+      "location": "config",
+      "who": "Owner",
+      "default": "—",
+      "ramp": "—",
+      "criteria": "—"
+     },
+     "rollback": {
+      "steps": [
+       "Sửa số"
+      ],
+      "time_to_rollback": "≤ 5 phút",
+      "irreversible_parts": "Không.",
+      "verification": "—",
+      "trigger": "—"
+     },
+     "gates_passed": {
+      "impact": false,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "0 h",
+      "budget": "0 USD",
+      "resources": "—"
+     },
+     "quality": {
+      "maintainability": {
+       "score": 5,
+       "reason": "Không code"
+      }
+     },
+     "risks": [
+      "Trái AC-12(c)"
+     ],
+     "wrong_if": "—",
+     "confidence": {
+      "score": 15,
+      "reason": "Không qua cổng Impact; giữ làm công tắc rollback."
+     }
+    },
+    {
+     "id": "C",
+     "name": "Danh bạ replica trong Redis (heartbeat key)",
+     "description": "Mỗi replica ghi heartbeat vào Redis; N = số key còn hạn.",
+     "context": {
+      "why_exists": "Đã có Redis.",
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "po-decision AC-9..AC-12, AC-29, AC-37, AC-44, AC-45, AC-53, M-8, BR-11, BR-13, BR-15, BR-17"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Không cần DNS.",
+      "sacrifices": "Mất Redis đúng lúc cần N.",
+      "who_pays": "Tenant.",
+      "when_it_hurts": "AC-12(c).",
+      "worth_it_while": "Không."
+     },
+     "impact": {
+      "blast_radius": "Limiter.",
+      "data": "Key heartbeat.",
+      "ops_users": "—",
+      "concurrent_work": "Không.",
+      "solves": "NO",
+      "conditions": [
+       "AC-12(c) diễn ra khi Redis đã dừng"
+      ],
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "po-decision AC-9..AC-12, AC-29, AC-37, AC-44, AC-45, AC-53, M-8, BR-11, BR-13, BR-15, BR-17"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "—",
+      "location": "—",
+      "who": "Owner",
+      "default": "—",
+      "ramp": "—",
+      "criteria": "—"
+     },
+     "rollback": {
+      "steps": [
+       "Revert"
+      ],
+      "time_to_rollback": "≤ 10 phút",
+      "irreversible_parts": "Không.",
+      "verification": "—",
+      "trigger": "—"
+     },
+     "gates_passed": {
+      "impact": false,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "AI 2 h",
+      "budget": "0 USD",
+      "resources": "AI"
+     },
+     "quality": {
+      "reliability": {
+       "score": 1,
+       "reason": "Phụ thuộc đúng thứ đang hỏng"
+      }
+     },
+     "risks": [
+      "Trái AC-12(c)"
+     ],
+     "wrong_if": "—",
+     "confidence": {
+      "score": 10,
+      "reason": "Không qua cổng Impact."
+     }
+    },
+    {
+     "id": "D",
+     "name": "Gossip memberlist (hashicorp/memberlist)",
+     "description": "Các replica gossip với nhau qua cổng 7946.",
+     "context": {
+      "why_exists": "Không phụ thuộc DNS lẫn Redis.",
+      "evidence": [
+       {
+        "kind": "inference",
+        "ref": "Hiểu biết chung, chưa kiểm trong repo"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Thành viên chính xác hơn DNS.",
+      "sacrifices": "Thêm dependency, cổng mạng, đường học mới; bề mặt tấn công mới.",
+      "who_pays": "AI/Owner, security.",
+      "when_it_hurts": "M6 NetworkPolicy.",
+      "worth_it_while": "DNS không dùng được."
+     },
+     "impact": {
+      "blast_radius": "Gateway + mạng.",
+      "data": "Không.",
+      "ops_users": "Mở thêm cổng.",
+      "concurrent_work": "Không.",
+      "solves": "YES",
+      "evidence": [
+       {
+        "kind": "inference",
+        "ref": "Hiểu biết chung, chưa kiểm trong repo"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "limiter.discovery.impl = dns | gossip",
+      "location": "config",
+      "who": "Owner",
+      "default": "dns",
+      "ramp": "—",
+      "criteria": "—"
+     },
+     "rollback": {
+      "steps": [
+       "Đổi về dns"
+      ],
+      "time_to_rollback": "≤ 5 phút",
+      "irreversible_parts": "Không.",
+      "verification": "gateway_peers",
+      "trigger": "Lỗi gossip"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "AI 4–6 h",
+      "budget": "0 USD",
+      "resources": "AI"
+     },
+     "quality": {
+      "security": {
+       "score": 3,
+       "reason": "Cổng mới cần mã hoá"
+      },
+      "maintainability": {
+       "score": 3,
+       "reason": "Dependency mới"
+      }
+     },
+     "risks": [
+      "Bề mặt mạng mới"
+     ],
+     "wrong_if": "DNS đủ dùng.",
+     "confidence": {
+      "score": 60,
+      "reason": "Khả thi nhưng nặng so với nhu cầu."
+     }
+    }
+   ],
+   "recommended": "A",
+   "accepted_tradeoff": "Chấp nhận N tạm cao hơn thật ≤ 5 s khi container vừa khởi động (giới hạn cục bộ chặt hơn) để có một cài đặt cho compose và K8s, không thêm dependency.",
+   "fallback": {
+    "option": "D",
+    "switch_when": "Docker Desktop DNS không trả đủ IP sau --scale và không sửa được bằng cấu hình."
+   },
+   "cheapest_validation": "T-30: docker compose --profile ha up --scale gateway-ha=3 rồi chạy getent hosts gateway-ha trong một container (≤ 10 phút).",
+   "suggest_adr": false
+  },
+  {
+   "id": "D23",
+   "question": "Cấu hình tenant/gói (hạn mức, giới hạn, hạn subscription — AC-37) và vòng đời API key (sinh, xoay, thu hồi — S-9) ra sao?",
+   "why_now": "Limiter cần gói (T, limit_rps, burst, limit_tpm) mà config chưa có; security-scan yêu cầu vòng re-plan M2 có quy trình key.",
+   "constraints": [
+    "Tenant, key, gói cấu hình tĩnh (bridge glossary 'Tenant')",
+    "S-9: key ≥ 128 bit, nhiều hash hoạt động cùng lúc, thu hồi bằng nạp lại nóng",
+    "AC-37: 403 subscription_expired, không gọi backend, không phát usage event",
+    "BR-15: kỳ cấu hình được theo gói",
+    "config.go dùng KnownFields(true) — thêm trường phải tương thích file cũ",
+    "Bind mount trên Windows: sự kiện file không tin cậy"
+   ],
+   "options": [
+    {
+     "id": "A",
+     "name": "YAML tĩnh mở rộng (plans, tenants.plan/valid_until/keys[]) + nạp lại nóng phần tenant/gói bằng poll 5 s + lệnh gateway -gen-key",
+     "description": "plans: [{id, quota_tokens, hard_cap_permille: 1100, limit_rps, burst, limit_tpm, period: calendar_month_utc}]; tenants: [{id, plan, valid_until?, keys: [{sha256, label, expires_at?}]}] (key_sha256 cũ vẫn nhận, coi như keys[0]). internal/tenantcfg giữ Snapshot trong atomic.Pointer; poller 5 s so mtime+size rồi sha256 nội dung; parse + validate toàn bộ, lỗi thì giữ snapshot cũ + metric config_reload_total{result=\"error\"} + log ERROR (không in key/hash). Auth tra map sha256 → tenant từ snapshot. AC-37 kiểm ngay sau auth. gateway -gen-key in key 'lgw_' + base62 của 24 byte crypto/rand (192 bit) và sha256 của nó. Chỉ phần tenants/plans nạp nóng; phần khác vẫn cần khởi động lại.",
+     "context": {
+      "why_exists": "S-9 khuyến nghị đúng các điểm này; cmd/gateway đã có cờ -hash-key; Tenant hiện chỉ có một hash.",
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "security-scan.json conditions[1] + missing_tasks",
+        "note": "Re-plan M2 phải có Redis ACL/mật khẩu cho gateway; sinh/xoay/thu hồi API key ≥ 128 bit, nhiều hash mỗi tenant (S-4, S-9)"
+       },
+       {
+        "kind": "repo",
+        "ref": "src/contexts/llm_gateway/config/config.go:63-67",
+        "note": "Tenant chỉ có một KeySHA256, chưa có gói/hạn"
+       },
+       {
+        "kind": "repo",
+        "ref": "src/contexts/llm_gateway/internal/httpapi/middleware.go:138-158; httpapi.go:47-56",
+        "note": "So sánh sha256 hằng thời gian; danh sách tenant dựng một lần trong httpapi.New"
+       },
+       {
+        "kind": "repo",
+        "ref": "src/contexts/llm_gateway/app/app.go:208-216; config.go:140-152",
+        "note": "Config nạp một lần khi khởi động, KnownFields(true)"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Security và Operability: xoay key không gián đoạn, thu hồi ≤ 10 s, không cần DB.",
+      "sacrifices": "Maintainability/DX: cấu hình chia hai loại (nạp nóng / cần restart) dễ nhầm.",
+      "who_pays": "AI (viết), Owner (review, ghi README).",
+      "when_it_hurts": "Khi ai đó sửa phần không nạp nóng và tưởng đã có hiệu lực.",
+      "worth_it_while": "README + log 'reloaded tenants/plans only' rõ ràng."
+     },
+     "impact": {
+      "blast_radius": "config (hàm ParseReloadable), httpapi auth, app (khởi poller), cmd/gateway (cờ mới); file cấu hình cũ vẫn chạy.",
+      "data": "Không.",
+      "ops_users": "Operator xoay key bằng sửa YAML; tenant hết hạn nhận 403.",
+      "concurrent_work": "Sửa comment chưa commit ở httpapi.go — commit trước.",
+      "solves": "YES",
+      "evidence": [
+       {
+        "kind": "repo",
+        "ref": "src/contexts/llm_gateway/internal/httpapi/middleware.go:138-158; httpapi.go:47-56",
+        "note": "So sánh sha256 hằng thời gian; danh sách tenant dựng một lần trong httpapi.New"
+       },
+       {
+        "kind": "command",
+        "ref": "git status 2026-12-01",
+        "note": "6 file sửa comment chưa commit: admission.go, httpapi/chat.go, httpapi/httpapi.go, idem.go, platform.go, ports/billing.go; bench/results/ chưa track"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "config_reload.enabled (mặc định false); kiểm subscription chỉ áp khi tenant có valid_until",
+      "location": "config YAML",
+      "who": "Owner",
+      "default": "false (bật trong gateway.ha.yaml và ví dụ)",
+      "ramp": "Bật ở profile ha → demo (M3)",
+      "criteria": "Test xoay/thu hồi xanh; không reload lỗi trong 1 tuần dùng"
+     },
+     "rollback": {
+      "steps": [
+       "config_reload.enabled = false, khởi động lại",
+       "Revert PR nếu auth hỏng"
+      ],
+      "time_to_rollback": "≤ 5 phút (cờ) / ≤ 10 phút (revert)",
+      "irreversible_parts": "Không.",
+      "verification": "Request với key hợp lệ trả 200; metric config_reload_total",
+      "trigger": "Auth trả 401 oan hoặc reload lỗi liên tục"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "AI 4–6 h; Owner review 1 h",
+      "budget": "0 USD",
+      "resources": "AI, Owner"
+     },
+     "quality": {
+      "security": {
+       "score": 4,
+       "reason": "Key 192 bit, xoay/thu hồi, không log key"
+      },
+      "operability": {
+       "score": 4,
+       "reason": "Không cần restart"
+      },
+      "compatibility": {
+       "score": 5,
+       "reason": "Nhận key_sha256 cũ"
+      },
+      "maintainability": {
+       "score": 3,
+       "reason": "Hai loại cấu hình"
+      }
+     },
+     "risks": [
+      "Đua khi swap snapshot giữa request (giải bằng atomic pointer, mỗi request đọc một lần)"
+     ],
+     "wrong_if": "Owner muốn quản lý tenant qua API/DB ngay ở M2.",
+     "confidence": {
+      "score": 80,
+      "reason": "Phạm vi nhỏ, bằng chứng rõ; chưa kiểm poll trên bind mount Windows."
+     }
+    },
+    {
+     "id": "B",
+     "name": "YAML + nhiều hash, không nạp nóng (thu hồi bằng khởi động lại lần lượt)",
+     "description": "Như A nhưng không có poller.",
+     "context": {
+      "why_exists": "Đơn giản nhất mà vẫn có nhiều hash.",
+      "evidence": [
+       {
+        "kind": "repo",
+        "ref": "src/contexts/llm_gateway/app/app.go:208-216; config.go:140-152",
+        "note": "Config nạp một lần khi khởi động, KnownFields(true)"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "AI tiết kiệm 2–3 h.",
+      "sacrifices": "Thu hồi cần operator restart từng replica (phút).",
+      "who_pays": "Operator.",
+      "when_it_hurts": "Key lộ cần thu hồi ngay.",
+      "worth_it_while": "Không có sự cố key."
+     },
+     "impact": {
+      "blast_radius": "Như A trừ poller.",
+      "data": "Không.",
+      "ops_users": "Restart khi thu hồi.",
+      "concurrent_work": "Như A.",
+      "solves": "CONDITIONAL",
+      "conditions": [
+       "Security-scan yêu cầu thu hồi bằng nạp lại nóng"
+      ],
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "security-scan.json conditions[1] + missing_tasks",
+        "note": "Re-plan M2 phải có Redis ACL/mật khẩu cho gateway; sinh/xoay/thu hồi API key ≥ 128 bit, nhiều hash mỗi tenant (S-4, S-9)"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "Không có công tắc riêng; thay đổi chỉ là cấu trúc YAML tương thích ngược",
+      "location": "config",
+      "who": "Owner",
+      "default": "—",
+      "ramp": "—",
+      "criteria": "—"
+     },
+     "rollback": {
+      "steps": [
+       "Revert"
+      ],
+      "time_to_rollback": "≤ 10 phút",
+      "irreversible_parts": "Không.",
+      "verification": "—",
+      "trigger": "—"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "AI 2–3 h",
+      "budget": "0 USD",
+      "resources": "AI"
+     },
+     "quality": {
+      "security": {
+       "score": 3,
+       "reason": "Thu hồi chậm"
+      }
+     },
+     "risks": [
+      "Không đáp ứng điều kiện S-9"
+     ],
+     "wrong_if": "Security-scan chấp nhận restart.",
+     "confidence": {
+      "score": 65,
+      "reason": "Lệch điều kiện security."
+     }
+    },
+    {
+     "id": "C",
+     "name": "Tenant/gói/key trong Redis (hoặc Postgres) kèm CLI quản trị",
+     "description": "Auth đọc từ Redis (M2) hoặc Postgres (M3).",
+     "context": {
+      "why_exists": "Động hoàn toàn.",
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "po-decision AC-9..AC-12, AC-29, AC-37, AC-44, AC-45, AC-53, M-8, BR-11, BR-13, BR-15, BR-17"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Quản trị động.",
+      "sacrifices": "Mất Redis → mất auth, trái BR-13 (vẫn phục vụ khi mất Redis); Postgres chưa có tới M3.",
+      "who_pays": "Tenant.",
+      "when_it_hurts": "Mọi sự cố Redis.",
+      "worth_it_while": "Không ở M2."
+     },
+     "impact": {
+      "blast_radius": "Auth + Redis.",
+      "data": "Dữ liệu tenant trong Redis.",
+      "ops_users": "401/503 khi Redis mất.",
+      "concurrent_work": "Không.",
+      "solves": "NO",
+      "conditions": [
+       "Trái BR-13/AC-12 khi Redis dừng"
+      ],
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "po-decision AC-9..AC-12, AC-29, AC-37, AC-44, AC-45, AC-53, M-8, BR-11, BR-13, BR-15, BR-17"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "—",
+      "location": "—",
+      "who": "Owner",
+      "default": "—",
+      "ramp": "—",
+      "criteria": "—"
+     },
+     "rollback": {
+      "steps": [
+       "Revert"
+      ],
+      "time_to_rollback": "≤ 15 phút",
+      "irreversible_parts": "Dữ liệu tenant đã nhập.",
+      "verification": "—",
+      "trigger": "—"
+     },
+     "gates_passed": {
+      "impact": false,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "AI 6–8 h",
+      "budget": "0 USD",
+      "resources": "AI"
+     },
+     "quality": {
+      "reliability": {
+       "score": 1,
+       "reason": "Phụ thuộc Redis cho auth"
+      }
+     },
+     "risks": [
+      "Trái BR-13"
+     ],
+     "wrong_if": "—",
+     "confidence": {
+      "score": 10,
+      "reason": "Không qua cổng Impact."
+     }
+    }
+   ],
+   "recommended": "A",
+   "accepted_tradeoff": "Chấp nhận cấu hình có hai loại (nạp nóng cho tenants/plans, restart cho phần còn lại) để thu hồi key ≤ 10 s mà không thêm DB; README và log nói rõ phần nào nạp nóng.",
+   "fallback": {
+    "option": "B",
+    "switch_when": "Poller gây lỗi/đua không sửa được trong T-28 (khi đó báo security-scan)."
+   },
+   "cheapest_validation": "T-28: test tích hợp ghi file tạm, xoá một hash, khẳng định 401 trong ≤ 2 chu kỳ poll.",
+   "suggest_adr": true
+  },
+  {
+   "id": "D24",
+   "question": "Xác thực Redis/Sentinel (S-4) và cấp secret ở local mà không commit secret?",
+   "why_now": "Điều kiện security-scan cho vòng re-plan M2; T-30 dựng profile ha.",
+   "constraints": [
+    "S-4: user ACL riêng cho gateway, chỉ lệnh cần dùng, tắt user default",
+    "Không commit secret (CONTRIBUTING; cổng Trivy secret)",
+    "Sentinel cần sentinel auth-user/auth-pass; replica cần masteruser/masterauth",
+    "Windows không có bash; lệnh chạy trong container Linux thì được",
+    "Image chính thức, ghim digest (D10, T-13)"
+   ],
+   "options": [
+    {
+     "id": "A",
+     "name": "Container init sinh mật khẩu ngẫu nhiên vào volume (users.acl, cấu hình sentinel, file mật khẩu gateway); gateway đọc password_file",
+     "description": "Service redis-secrets-init (image redis:8 ghim digest, chạy sh trong container) lần đầu up: đọc /dev/urandom, ghi users.acl (default off; gateway: ~{t:* +evalsha +eval +script|load +ping; replica: +psync +replconf +ping; sentinel: theo tài liệu Redis; ops: quyền đọc để debug), sentinel.conf có auth-user/auth-pass, requirepass cho sentinel, và gateway.pass. Volume redis-secrets mount ro vào gateway; down -v xoá. go-redis đặt DisableIdentity để không cần quyền CLIENT SETINFO (kiểm ở T-30).",
+     "context": {
+      "why_exists": "S-4 khuyến nghị ACL riêng; tài liệu Redis cho quyền tối thiểu của sentinel; compose đã có tiền lệ job one-shot (ollama-init).",
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "security-scan.json conditions[1] + missing_tasks",
+        "note": "Re-plan M2 phải có Redis ACL/mật khẩu cho gateway; sinh/xoay/thu hồi API key ≥ 128 bit, nhiều hash mỗi tenant (S-4, S-9)"
+       },
+       {
+        "kind": "doc",
+        "ref": "context7 /redis/docs operate/oss_and_stack/management/sentinel.md + security/acl.md, truy vấn 2026-12-01",
+        "note": "sentinel auth-user/auth-pass; ACL SETUSER sentinel-user với quyền tối thiểu"
+       },
+       {
+        "kind": "repo",
+        "ref": "deploy/compose/compose.yaml (service ollama-init)",
+        "note": "Tiền lệ job one-shot + service_completed_successfully"
+       },
+       {
+        "kind": "doc",
+        "ref": "context7 /redis/go-redis/v9.23.0 (README, RELEASE-NOTES 9.19.0), truy vấn 2026-12-01",
+        "note": "Script chạy EVALSHA rồi EVAL khi NOSCRIPT; FailoverOptions có DialerRetries/DialerRetryBackoff; Username/Password; IsPermissionError, IsReadOnlyError"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Security: không secret trong git, quyền tối thiểu; gần với K8s Secret ở M6.",
+      "sacrifices": "DX/Operability: thêm service init và file ACL; debug bằng redis-cli phải lấy mật khẩu ops từ volume.",
+      "who_pays": "AI (dựng), Owner (debug).",
+      "when_it_hurts": "Lần đầu dựng và khi go-redis cần lệnh chưa được cấp (NOPERM).",
+      "worth_it_while": "Runbook có lệnh lấy mật khẩu ops."
+     },
+     "impact": {
+      "blast_radius": "deploy/compose (chỉ profile ha), redisx (đọc file mật khẩu), config limiter.redis.*_password_file.",
+      "data": "Volume secret local.",
+      "ops_users": "Không ảnh hưởng profile core.",
+      "concurrent_work": "Không.",
+      "solves": "YES",
+      "conditions": [
+       "Danh sách lệnh ACL được test NOPERM/OK ở T-30"
+      ],
+      "evidence": [
+       {
+        "kind": "repo",
+        "ref": "deploy/compose/compose.yaml:1-8",
+        "note": "Profile ha/data/demo chưa định nghĩa"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "Profile compose ha (opt-in); limiter.redis.password_file rỗng → không AUTH (chỉ cho test đơn vị)",
+      "location": "deploy/compose/compose.yaml, config/examples/gateway.ha.yaml",
+      "who": "Owner",
+      "default": "Profile ha tắt",
+      "ramp": "ha cho dev/test M2 → K8s Secret ở M6",
+      "criteria": "redis-cli không mật khẩu bị NOAUTH; user gateway chạy FLUSHALL bị NOPERM"
+     },
+     "rollback": {
+      "steps": [
+       "docker compose --profile ha down -v",
+       "Revert PR compose"
+      ],
+      "time_to_rollback": "≤ 5 phút",
+      "irreversible_parts": "Không (secret local, sinh lại mỗi lần).",
+      "verification": "docker ps không còn container ha",
+      "trigger": "Init lỗi trên máy sạch"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "AI 2–3 h (trong T-30)",
+      "budget": "0 USD",
+      "resources": "AI"
+     },
+     "quality": {
+      "security": {
+       "score": 5,
+       "reason": "Không secret trong repo, quyền tối thiểu"
+      },
+      "operability": {
+       "score": 3,
+       "reason": "Thêm bước debug"
+      },
+      "portability": {
+       "score": 4,
+       "reason": "Chạy trong container, không cần bash host"
+      }
+     },
+     "risks": [
+      "go-redis cần lệnh ngoài danh sách (HELLO/CLIENT SETINFO) → NOPERM"
+     ],
+     "wrong_if": "go-redis bắt buộc quyền rộng hơn mới chạy được FailoverClient.",
+     "confidence": {
+      "score": 75,
+      "reason": "Tài liệu Redis rõ; danh sách lệnh của go-redis qua ACL chưa kiểm."
+     }
+    },
+    {
+     "id": "B",
+     "name": "Mật khẩu dev cố định trong repo + ngoại lệ Trivy có hạn",
+     "description": "Mật khẩu ghi trong compose/ACL file; .trivyignore.yaml có expired_at.",
+     "context": {
+      "why_exists": "Đơn giản; tiền lệ ngoại lệ có hạn (D14).",
+      "evidence": [
+       {
+        "kind": "repo",
+        "ref": ".trivyignore.yaml + tools/ci/check_trivyignore.py"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Ít bước.",
+      "sacrifices": "Chuỗi giống secret trong repo công khai; nguy cơ dùng lại ở Helm (lo ngại của S-9).",
+      "who_pays": "Security.",
+      "when_it_hurts": "M6 nếu bị chép sang values.",
+      "worth_it_while": "Không bao giờ dùng ngoài local."
+     },
+     "impact": {
+      "blast_radius": "Compose.",
+      "data": "Không.",
+      "ops_users": "—",
+      "concurrent_work": "Không.",
+      "solves": "CONDITIONAL",
+      "conditions": [
+       "Security-scan phải chấp nhận ngoại lệ"
+      ],
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "security-scan.json conditions[1] + missing_tasks",
+        "note": "Re-plan M2 phải có Redis ACL/mật khẩu cho gateway; sinh/xoay/thu hồi API key ≥ 128 bit, nhiều hash mỗi tenant (S-4, S-9)"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "Profile ha",
+      "location": "compose",
+      "who": "Owner",
+      "default": "tắt",
+      "ramp": "—",
+      "criteria": "—"
+     },
+     "rollback": {
+      "steps": [
+       "down -v; revert"
+      ],
+      "time_to_rollback": "≤ 5 phút",
+      "irreversible_parts": "Chuỗi đã nằm trong lịch sử git.",
+      "verification": "—",
+      "trigger": "—"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "AI 1 h",
+      "budget": "0 USD",
+      "resources": "AI"
+     },
+     "quality": {
+      "security": {
+       "score": 2,
+       "reason": "Secret trong repo"
+      }
+     },
+     "risks": [
+      "Bị dùng lại"
+     ],
+     "wrong_if": "—",
+     "confidence": {
+      "score": 60,
+      "reason": "Trái tinh thần S-9."
+     }
+    },
+    {
+     "id": "C",
+     "name": "Không xác thực ở local, chỉ bật ACL ở M6",
+     "description": "Redis/Sentinel mở trong mạng compose.",
+     "context": {
+      "why_exists": "Nhanh nhất cho dev.",
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "security-scan.json conditions[1] + missing_tasks",
+        "note": "Re-plan M2 phải có Redis ACL/mật khẩu cho gateway; sinh/xoay/thu hồi API key ≥ 128 bit, nhiều hash mỗi tenant (S-4, S-9)"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Không tốn công.",
+      "sacrifices": "Không đáp ứng điều kiện security cho M2; cấu hình ACL lần đầu ở AWS.",
+      "who_pays": "Security, Owner ở M6.",
+      "when_it_hurts": "M6.",
+      "worth_it_while": "Không."
+     },
+     "impact": {
+      "blast_radius": "Compose.",
+      "data": "Không.",
+      "ops_users": "—",
+      "concurrent_work": "Không.",
+      "solves": "NO",
+      "conditions": [
+       "Trái điều kiện security-scan conditions[1] (nguồn cao hơn cho vòng này)"
+      ],
+      "evidence": [
+       {
+        "kind": "doc",
+        "ref": "security-scan.json conditions[1] + missing_tasks",
+        "note": "Re-plan M2 phải có Redis ACL/mật khẩu cho gateway; sinh/xoay/thu hồi API key ≥ 128 bit, nhiều hash mỗi tenant (S-4, S-9)"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "—",
+      "location": "—",
+      "who": "Owner",
+      "default": "—",
+      "ramp": "—",
+      "criteria": "—"
+     },
+     "rollback": {
+      "steps": [
+       "—"
+      ],
+      "time_to_rollback": "—",
+      "irreversible_parts": "Không.",
+      "verification": "—",
+      "trigger": "—"
+     },
+     "gates_passed": {
+      "impact": false,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "0 h",
+      "budget": "0 USD",
+      "resources": "—"
+     },
+     "quality": {
+      "security": {
+       "score": 1,
+       "reason": "Không xác thực"
+      }
+     },
+     "risks": [
+      "Trái điều kiện"
+     ],
+     "wrong_if": "—",
+     "confidence": {
+      "score": 10,
+      "reason": "Không qua cổng Impact."
+     }
+    }
+   ],
+   "recommended": "A",
+   "accepted_tradeoff": "Chấp nhận thêm một service init và bước debug có mật khẩu để không có secret trong repo và gateway chỉ có quyền tối thiểu.",
+   "fallback": {
+    "option": "B",
+    "switch_when": "Init container không chạy được trên Docker Desktop Windows sau 1 h thử (báo security-scan để duyệt ngoại lệ)."
+   },
+   "cheapest_validation": "T-30: test redisx với user gateway: EVALSHA OK, FLUSHALL/KEYS → NOPERM, không mật khẩu → NOAUTH.",
+   "suggest_adr": true
+  },
+  {
+   "id": "D25",
+   "question": "Kiểm thử script Lua và limiter bằng Redis thật hay Redis giả lập?",
+   "why_now": "T-32 viết test trước cho Owner; CI cần biết có service Redis hay không.",
+   "constraints": [
+    "CI GitHub Actions job integration (ci.yml:46-56)",
+    "Máy dev Windows không cgo (race chỉ chạy trên CI Linux)",
+    "Đúng ngữ nghĩa Lua của Redis 8",
+    "Fake clock cho D18/A"
+   ],
+   "options": [
+    {
+     "id": "A",
+     "name": "Redis thật: service redis (ghim digest) trong job integration CI + compose ở local; logic thuần Go (bucket cục bộ, máy trạng thái, tính kỳ) test đơn vị với fake clock",
+     "description": "Test Lua có build tag integration, đọc REDIS_ADDR; thiếu thì t.Skip có lý do. Test suy giảm dùng proxy TCP trong test để cắt/bật kết nối tới Redis thật.",
+     "context": {
+      "why_exists": "CI đã có job integration; Docker Desktop có sẵn; tiền lệ test tích hợp trong tests/integration.",
+      "evidence": [
+       {
+        "kind": "repo",
+        "ref": ".github/workflows/ci.yml:46-56",
+        "note": "Job integration chạy go test -race -tags integration ./tests/..., chưa có service Redis"
+       },
+       {
+        "kind": "command",
+        "ref": "go test -count=1 ./... (2026-12-01, HEAD 35ee369 + sửa comment chưa commit): 173 test pass trong 24 package"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Độ trung thực: đúng engine Lua của Redis 8.",
+      "sacrifices": "Tốc độ: test chậm hơn vài giây và cần Docker.",
+      "who_pays": "CI (thời gian), dev (chạy Redis local).",
+      "when_it_hurts": "Khi Docker không chạy trên máy dev.",
+      "worth_it_while": "Test Lua là lớp bảo vệ chính của logic quota."
+     },
+     "impact": {
+      "blast_radius": ".github/workflows/ci.yml (thêm services), tests.",
+      "data": "Không.",
+      "ops_users": "CI thêm khoảng 10–20 s.",
+      "concurrent_work": "Không.",
+      "solves": "YES",
+      "evidence": [
+       {
+        "kind": "repo",
+        "ref": ".github/workflows/ci.yml:46-56",
+        "note": "Job integration chạy go test -race -tags integration ./tests/..., chưa có service Redis"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "Build tag integration + REDIS_ADDR",
+      "location": "ci.yml, go test",
+      "who": "Owner",
+      "default": "Skip khi không có REDIS_ADDR",
+      "ramp": "CI luôn bật",
+      "criteria": "Job integration xanh"
+     },
+     "rollback": {
+      "steps": [
+       "Bỏ services redis trong ci.yml (test skip)"
+      ],
+      "time_to_rollback": "≤ 10 phút",
+      "irreversible_parts": "Không.",
+      "verification": "CI xanh",
+      "trigger": "CI chập chờn do service"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "AI 1–2 h (trong T-32)",
+      "budget": "0 USD (runner công khai)",
+      "resources": "AI"
+     },
+     "quality": {
+      "reliability": {
+       "score": 5,
+       "reason": "Đúng engine"
+      },
+      "maintainability": {
+       "score": 4,
+       "reason": "Không thêm dependency"
+      },
+      "performance": {
+       "score": "N/A",
+       "reason": "N/A vì chỉ ảnh hưởng thời gian CI"
+      }
+     },
+     "risks": [
+      "Service container chậm khởi động gây chập chờn (dùng health-cmd)"
+     ],
+     "wrong_if": "CI không chạy được service container.",
+     "confidence": {
+      "score": 82,
+      "reason": "Mẫu chuẩn của GitHub Actions."
+     }
+    },
+    {
+     "id": "B",
+     "name": "miniredis (Redis giả lập thuần Go, Lua qua gopher-lua) cho mọi test",
+     "description": "Không cần Docker.",
+     "context": {
+      "why_exists": "Nhanh, chạy được trên Windows không Docker.",
+      "evidence": [
+       {
+        "kind": "inference",
+        "ref": "miniredis hỗ trợ EVAL qua gopher-lua — chưa kiểm phiên bản cụ thể"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Tốc độ, DX.",
+      "sacrifices": "Độ trung thực: engine Lua khác (chuyển số, lỗi, script cache) → có thể xanh giả.",
+      "who_pays": "Owner khi lỗi chỉ lộ trên Redis thật.",
+      "when_it_hurts": "T-34/chaos.",
+      "worth_it_while": "Chỉ cho test nhanh, không thay Redis thật."
+     },
+     "impact": {
+      "blast_radius": "go.mod (dependency test).",
+      "data": "Không.",
+      "ops_users": "—",
+      "concurrent_work": "Không.",
+      "solves": "CONDITIONAL",
+      "conditions": [
+       "Vẫn cần Redis thật cho AC-29/AC-12"
+      ],
+      "evidence": [
+       {
+        "kind": "inference",
+        "ref": "Hiểu biết chung, chưa kiểm trong repo"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "Không áp dụng runtime: chỉ là dependency test",
+      "location": "go test",
+      "who": "Owner",
+      "default": "—",
+      "ramp": "—",
+      "criteria": "—"
+     },
+     "rollback": {
+      "steps": [
+       "Bỏ dependency"
+      ],
+      "time_to_rollback": "≤ 10 phút",
+      "irreversible_parts": "Không.",
+      "verification": "—",
+      "trigger": "—"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "AI 1–2 h",
+      "budget": "0 USD",
+      "resources": "AI"
+     },
+     "quality": {
+      "reliability": {
+       "score": 2,
+       "reason": "Xanh giả"
+      }
+     },
+     "risks": [
+      "Khác ngữ nghĩa"
+     ],
+     "wrong_if": "—",
+     "confidence": {
+      "score": 60,
+      "reason": "Rủi ro trung thực."
+     }
+    },
+    {
+     "id": "C",
+     "name": "testcontainers-go dựng Redis cho từng gói test",
+     "description": "Test tự khởi Redis qua Docker API.",
+     "context": {
+      "why_exists": "Tự chứa, không cần cấu hình CI.",
+      "evidence": [
+       {
+        "kind": "inference",
+        "ref": "Hiểu biết chung, chưa kiểm trong repo"
+       }
+      ]
+     },
+     "tradeoff": {
+      "gains": "Tự chứa.",
+      "sacrifices": "Cây dependency lớn (Docker SDK) → bề mặt Trivy/govulncheck tăng; chậm hơn A.",
+      "who_pays": "CI, security.",
+      "when_it_hurts": "Mỗi lần quét CVE.",
+      "worth_it_while": "Nhiều loại service test."
+     },
+     "impact": {
+      "blast_radius": "go.mod.",
+      "data": "Không.",
+      "ops_users": "—",
+      "concurrent_work": "Không.",
+      "solves": "YES",
+      "evidence": [
+       {
+        "kind": "inference",
+        "ref": "Hiểu biết chung, chưa kiểm trong repo"
+       }
+      ]
+     },
+     "switch": {
+      "mechanism": "Không áp dụng runtime: chỉ là dependency test",
+      "location": "go test",
+      "who": "Owner",
+      "default": "—",
+      "ramp": "—",
+      "criteria": "—"
+     },
+     "rollback": {
+      "steps": [
+       "Bỏ dependency"
+      ],
+      "time_to_rollback": "≤ 10 phút",
+      "irreversible_parts": "Không.",
+      "verification": "—",
+      "trigger": "—"
+     },
+     "gates_passed": {
+      "impact": true,
+      "switch_rollback": true
+     },
+     "cost": {
+      "time": "AI 2–3 h",
+      "budget": "0 USD",
+      "resources": "AI"
+     },
+     "quality": {
+      "security": {
+       "score": 3,
+       "reason": "Nhiều dependency"
+      },
+      "reliability": {
+       "score": 5,
+       "reason": "Redis thật"
+      }
+     },
+     "risks": [
+      "CVE từ dependency"
+     ],
+     "wrong_if": "—",
+     "confidence": {
+      "score": 65,
+      "reason": "Nặng so với nhu cầu."
+     }
+    }
+   ],
+   "recommended": "A",
+   "accepted_tradeoff": "Chấp nhận test chậm hơn và cần Docker để test Lua đúng engine Redis 8; logic thuần Go vẫn test nhanh với fake clock.",
+   "fallback": {
+    "option": "C",
+    "switch_when": "Cần nhiều service (Postgres, Kafka ở M3) và cấu hình services trong CI trở nên rối."
+   },
+   "cheapest_validation": "T-32: thêm services redis vào job integration và một test PING.",
+   "suggest_adr": false
   }
  ],
  "scope": {
   "in": [
-   "Khung chung: go.mod, bố cục D1, quy ước, README khung, CONTRIBUTING có bảng phân vai, .gitattributes LF (T-01).",
-   "Interface/port và bảng mã lỗi BR-17, kiểu UsageEvent v1, cấu hình (T-02).",
-   "M1 chi tiết: HTTP server + middleware, mock backend, adapter + relay SSE, đếm token dự phòng, router và circuit breaker (Owner), backpressure, observability, compose, test harness, CI + cổng Trivy, cổng số đo M1 (T-03..T-14).",
-   "M2–M6 ở mức mốc (T-15..T-26), sẽ được chia task chi tiết lại sau mỗi cổng số đo bằng một vòng tl-decision mới.",
-   "Quyết định cho U-28, U-29, U-30, G-3, G-4, G-5, G-7..G-12 (D6, D7, D13, D14, D16, T-20, T-23). Q1–Q6 đã được Owner trả lời; tinh chỉnh AC ghi ở owner_confirmed_refinements."
+   "Khung chung và M1 (T-01..T-13) — đã làm; T-14 đo lại (REF-3).",
+   "M2 chi tiết (vòng này): T-15 port + cấu hình, T-28 tenant/gói/key nạp nóng + AC-37, T-29 nối limiter vào luồng request, T-30 Redis Sentinel + ACL + HAProxy + redisx, T-31 discovery DNS, T-32 test viết trước + chaos + CI Redis, T-16 Lua (Owner), T-33 chế độ suy giảm (Owner), T-34 cổng số đo M2.",
+   "M3–M6 ở mức mốc (T-17..T-27), chia chi tiết sau mỗi cổng số đo.",
+   "Quyết định D1–D17 (v2, đã duyệt) giữ nguyên; D18–D25 mới cho M2."
   ],
   "out": [
    "Mọi mục ngoài phạm vi của po-decision (UI cầu kỳ, train model, tiền thật, OAuth/SSO, multi-region, provider đóng, OLAP, PR vào repo NVIDIA).",
@@ -5003,32 +7563,37 @@
    "Runner self-hosted cố định, dịch vụ managed MSK/ElastiCache (D12)."
   ],
   "deferred": [
-   "Chi tiết task M2, M3, M5, M4, M6: chia lại sau cổng số đo của module trước (BR-1) vì kết quả đo có thể đổi thiết kế (vd M-1 bản 3 đổi D6).",
+   "Chi tiết task M3, M5, M4, M6: chia lại sau cổng số đo của module trước (BR-1).",
+   "Ghi bù quota dùng trong lúc mất Redis (D21/B) — chỉ khi Owner trả lời Q8 là cần.",
+   "Ước lượng prompt bằng tokenizer (D20/B) — chỉ khi metric reservation_estimate_ratio xấu.",
+   "Key demo tiền tố lgw_demo_ và từ chối key demo khi env=aws (phần còn lại của S-9) — T-20/M6.",
+   "Redis ACL trên K8s, NetworkPolicy (S-4 phần M6) — T-23.",
    "Chọn model embedding và bộ dữ liệu M-4 (cổng M5).",
    "Phiên bản K8s cụ thể trên EKS và giá node spot (cổng M5, tra lại giá).",
    "Ký image cosign (M6, tuỳ chọn).",
    "Snapshot số dư ledger (chỉ khi SUM chậm).",
-   "Quyết định Q6 (giữ M6 AWS hay M4): hoãn tới checkpoint T-27 sau cổng M3, dựa trên giờ thật M1–M3; tới lúc đó giữ thứ tự và rollback đã duyệt.",
-   "Gộp REF-1 (AC-52) và REF-2 (AC-47 ca e) vào po-decision: ở lần duyệt lại CỔNG 1 kế tiếp (T-27)."
+   "Quyết định Q6 (giữ M6 AWS hay M4): checkpoint T-27 sau cổng M3.",
+   "Gộp REF-1, REF-2, REF-3 vào po-decision: ở lần duyệt lại CỔNG 1 kế tiếp (T-27)."
   ],
   "other_teams": [
    "Không có đội khác. Cần một máy macOS sạch (người quen hoặc máy thuê) để kiểm AC-27 — Owner tự sắp xếp."
   ],
   "order": [
-   "T-01 → T-02 → (T-03, T-04, T-06, T-11 song song) → T-05 → (T-07, T-08 Owner) → T-09 → T-10 → T-12 → T-13 → T-14 (cổng M1)",
-   "Cổng M1 → re-plan M2 → T-15 → T-16 → cổng M2",
+   "Trước M2: Owner commit/bỏ 6 file sửa comment; merge M1 (feat/t08-breaker) vào master hoặc mở PR",
+   "T-14 (đo lại M1, song song với M2, phải ký trước T-34 — REF-3)",
+   "M2: T-15 → T-28 → T-29; T-30 và T-31 song song sau T-15 → T-32 (sau T-29, T-30, T-31) → T-16 (Owner) → T-33 (Owner) → T-34 (cổng M2)",
    "Cổng M2 → re-plan M3 → T-17 → T-18 → T-19 → T-20 → cổng M3",
-   "Cổng M3 → T-27 (checkpoint Q6 + duyệt lại CỔNG 1 gộp REF-1, REF-2) → re-plan M5 → T-21 → cổng M5",
+   "Cổng M3 → T-27 (checkpoint Q6 + duyệt lại CỔNG 1 gộp REF-1, REF-2, REF-3) → re-plan M5 → T-21 → cổng M5",
    "Cổng M5 → re-plan M4 → T-22 → cổng M4 (thu theo rollback đã duyệt nếu tới tuần 18, trừ khi T-27 đổi)",
    "Cổng M4 → re-plan M6 → T-23 → T-25 → T-24 → cổng M6; T-26 chạy dần ở cuối mỗi module"
   ]
  },
  "five_w_tech": {
-  "what": "Dựng khung repo và toàn bộ M1: gateway OpenAI-compatible bằng Go net/http với relay SSE, mock backend, router + circuit breaker (Owner), backpressure, OTel/Prometheus, compose, test SDK + k6, CI có cổng Trivy; chốt 17 quyết định kỹ thuật cho cả dự án, trong đó M2–M6 là định hướng.",
-  "why": "Đạt AC-1..AC-8, AC-36..AC-43 và số đo M-1 trước khi sang M2 (BR-1); giải các finding U-28/U-29/U-30 và gap G-3..G-12 được CỔNG 1 giao; giữ ngân sách GPU ≤ 100, AWS ≤ 50 USD.",
-  "who": "AI: khung, interface, compose, test, CI, review. Owner (Tuấn): router, circuit breaker ở M1; Lua limiter (M2); vòng đời request, outbox/consumer, ledger (M3); chạy đo, viết số vào README; duyệt CỔNG 2 và mỗi cổng module.",
-  "when": "M1 khoảng 22–30 giờ công Owner (khoảng tuần 1–5 ở 6 h/tuần, điểm kiểm tuần 4 theo po-decision). Các module sau theo thứ tự M2 → M3 → M5 → M4 → M6, mỗi module bắt đầu sau cổng số đo; mốc thu phạm vi khoảng tuần 18. Không đặt ngày lịch.",
-  "where": "Repo d:/freelancer/MySelf/practice/llm_inference_gateway: cmd/, src/contexts/llm_gateway, src/contexts/billing, databases/migrations, deploy/compose, bench/, tests/, .github/, helm/ (M6), infra/terraform (M6), docs/adr (Q1 = có). Môi trường: Docker Desktop local, GitHub Actions, kind (M6), AWS us-east-1 theo buổi (M6, Owner chọn ở Q5)."
+  "what": "Vòng v3: chia M2 thành 9 task chi tiết (T-15, T-28..T-33, T-16, T-34) với 8 quyết định mới (D18–D25): token bucket Lua với thời gian do gateway truyền vào, quota theo kỳ có giữ chỗ tự hết hạn và settle chuyển kỳ, ước lượng prompt theo byte, chế độ suy giảm có máy trạng thái, N từ DNS, tenant/gói/key nạp lại nóng, Redis ACL với secret sinh trong volume, test Lua trên Redis thật. T-14 đo lại M1 trên máy sạch (REF-3). D1–D17 và M3–M6 giữ như v2.",
+  "why": "Đạt AC-9..AC-12, AC-29, AC-37, AC-44, AC-45, AC-53 và M-8 (UC-3); thoả điều kiện security-scan cho M2 (S-4, S-9); để Owner gõ lõi theo bộ test và hợp đồng đã ký trước, không phải đoán.",
+  "who": "AI: port, cấu hình, httpapi, redisx, compose, discovery, test, CI, review. Owner (Tuấn): Lua limiter (T-16), chế độ suy giảm (T-33), ADR 0003/0004, đo T-14 và T-34, duyệt CỔNG 2 lại (gồm REF-3).",
+  "when": "M2 khoảng 24–32 giờ công Owner (khoảng 4–6 tuần ở 6 h/tuần) cộng 3–4 h cho T-14; công AI khoảng 26–36 h, chạy song song khi Owner bận lõi. Không đặt ngày lịch.",
+  "where": "Repo d:/freelancer/MySelf/practice/llm_inference_gateway: src/contexts/llm_gateway/{ports, config, internal/httpapi, internal/tenantcfg, internal/redisx, internal/discovery, internal/limiter, apierror, app}, cmd/gateway, config/examples/gateway.ha.yaml, deploy/compose (profile ha), tests/{integration, chaos, sdk}, bench/k6, .github/workflows/ci.yml, docs/adr (0003, 0004), README.md, docs/runbook.md. Môi trường: Docker Desktop local, GitHub Actions."
  },
  "tasks": [
   {
@@ -5960,16 +8525,20 @@
   },
   {
    "id": "T-14",
-   "title": "[Owner + AI] Cổng số đo M1: đo M-1, AC-43, chạy AC-5..AC-8, cập nhật README",
+   "title": "[Owner + AI] Cổng số đo M1 (đo lại trên máy sạch): M-1, AC-43, AC-5..AC-8, README",
    "decision_ref": "D2/A, D9/A, D16/A",
    "role": "Owner (đo, viết số, ký cổng) + AI (chạy script, tổng hợp)",
-   "goal": "Qua cổng BR-1 của M1 bằng số thật; kích hoạt vòng tl-decision chi tiết cho M2.",
+   "goal": "Có số M-1 hợp lệ cho M1 (BR-1, BR-8). Theo REF-3, chạy song song với M2 nhưng phải ký trước T-34.",
    "scope_in": [
-    "k6 1000 req/s 5 phút, thẳng mock và qua gateway, 3 lần, lấy trung vị; ghi req/s tối đa",
+    "Vệ sinh máy đo: tắt ngủ/hibernate (powercfg), cắm sạc, đóng ứng dụng nặng; k6 chạy native trên host, gateway + mock trong Docker với cpus cố định; khởi động lại Docker Desktop trước loạt đo; khởi động nóng 30 s không tính",
+    "Nếu mã M2 đã merge: đo với features.limiter_impl = noop để đo đúng đường M1",
+    "Loại một lần chạy khi số request < 99% mục tiêu (vd run3-direct ngày 2026-12-01 chỉ 78.469/300.000) hoặc có dropped_iterations",
+    "k6 1000 req/s 5 phút, thẳng mock và qua gateway, 3 lần hợp lệ, lấy trung vị; ghi req/s tối đa",
     "Biến thể tracing sampler 0 và 0,1",
     "AC-43 với chunklat",
-    "Chạy AC-5..AC-8; M-2 sơ bộ (failover) theo mốc tuần 4",
+    "Chạy AC-5..AC-8; M-2 sơ bộ (failover backend)",
     "README: dòng M-1 với số thật, phần cứng, phiên bản, link dữ liệu thô (kể cả khi không đạt)",
+    "Bộ đo 2026-12-01-35ee369: thêm summary.md ghi KHÔNG HỢP LỆ kèm lý do (máy ngủ, chạy chung) hoặc xoá; không dùng làm số",
     "Checklist cổng M1 trong PR"
    ],
    "scope_out": [
@@ -5985,8 +8554,10 @@
     "docs/plans/**"
    ],
    "input_min": [
-    "M-1, M-2 định nghĩa",
-    "T-12 script"
+    "M-1, M-2 định nghĩa (po-decision)",
+    "Script T-12 (bench/k6/m1_overhead.js, bench/cmd/chunklat, bench/scripts/collect_env.py)",
+    "REF-3: T-14 không chặn M2 nhưng chặn T-34",
+    "Dữ liệu lỗi ở bench/results/2026-12-01-35ee369/ (chưa commit)"
    ],
    "depends_on": [
     "T-07",
@@ -6005,16 +8576,17 @@
     "AC-43"
    ],
    "done_when": [
-    "bench/results/<ngày>-<sha>/ có raw.json, env.json, summary.md",
+    "bench/results/<ngày>-<sha>/ có raw.json, env.json, summary.md của 3 lần hợp lệ",
     "README dòng M-1 có số thật và phương pháp",
-    "Owner ký checklist BR-1 trong PR",
-    "Yêu cầu chạy tl-decision cho M2"
+    "Bộ đo 2026-12-01 được đánh dấu không hợp lệ hoặc xoá",
+    "Owner ký checklist BR-1 của M1 trong PR (trước khi ký T-34)"
    ],
    "switch": "Không áp dụng runtime: là bước đo.",
    "rollback": "Không áp dụng: số đo là dữ liệu; nếu sai phương pháp thì đo lại và thay số kèm ghi chú.",
    "quality_gates": [
     "BR-8: không số nào thiếu dữ liệu thô, phần cứng, phiên bản",
-    "Ghi rõ đo trên Docker Desktop Windows"
+    "Ghi rõ đo trên Docker Desktop Windows và k6 cùng máy",
+    "Mọi lần chạy bị loại đều ghi lý do trong summary.md"
    ],
    "cost": {
     "time": "Owner 3–4 h; AI 1 h",
@@ -6022,117 +8594,432 @@
     "resources": "Owner + AI"
    },
    "risks": [
-    "p99 vượt 5 ms do Docker Desktop trên Windows (ghi số thật, thử thêm trên WSL2/Linux)"
+    "p99 vượt 5 ms do Docker Desktop trên Windows (ghi số thật, thử thêm WSL2/Linux)",
+    "Máy vẫn nhiễu: lần đo 2026-12-01 có p99 gateway 103–130 ms so với direct 52–57 ms"
    ],
    "confidence": {
     "score": 76,
-    "reason": "Kết quả đo chưa biết; quy trình rõ."
+    "reason": "Quy trình rõ, đã biết nguyên nhân nhiễu; kết quả đo chưa biết."
    },
    "stop_and_ask": [
-    "M-1 không đạt: hỏi Owner có tối ưu thêm trước khi sang M2 hay ghi số thật và đi tiếp"
+    "M-1 vẫn > 5 ms trên máy sạch: hỏi Owner tối ưu M1 trước khi ký T-34 hay ghi số thật và đi tiếp",
+    "Không có máy/khung giờ sạch để đo"
    ]
   },
   {
    "id": "T-15",
-   "title": "[AI scaffold · M2 mức mốc] Topology HA: Redis Sentinel, 3 gateway, gói subscription tĩnh, harness chaos",
-   "decision_ref": "D10/A",
+   "title": "[AI scaffold · M2] Hợp đồng port Limiter v2, cấu hình gói/limiter, noop và contract test",
+   "decision_ref": "D19/A, D18/A, D20/A, D23/A",
    "role": "AI scaffold",
-   "goal": "Hạ tầng và test viết trước cho M2; chia nhỏ lại sau cổng M1.",
+   "goal": "Chốt hợp đồng giữa httpapi và limiter của Owner trước khi viết lõi, để T-16/T-33 chỉ viết trong internal/limiter.",
    "scope_in": [
-    "Profile ha: redis:8 1 primary + 2 replica + 3 sentinel (down-after 5000), HAProxy chia ngẫu nhiên 3 gateway",
-    "go-redis v9 FailoverClient + script loader (EVALSHA, fallback EVAL)",
-    "Cấu hình gói/kỳ, AC-37 subscription_expired",
-    "Discovery cho N replica (DNS compose)",
-    "Test viết trước AC-9..AC-12, AC-29, AC-44, AC-45, AC-53; script kill primary / dừng toàn bộ Redis; k6 nhiều tenant"
+    "Tách Limiter ra ports/limiter.go: CheckRate(ctx, tenantID, PlanLimits) (RateDecision, error); Reserve(ctx, ReserveRequest{TenantID, RequestID, Plan, Tokens, Now}) (Reservation, QuotaState, error); Settle(ctx, Reservation, actualTokens int, end time.Time) (Settlement{Period, WithinTokens, OverageTokens}, error); Release(ctx, Reservation) error",
+    "Reservation{ID, Tokens, Period, ExpiresAt}; QuotaState{Used, Limit, Overage, Known bool}; lỗi có kiểu *RateLimitedError{RetryAfter}, *QuotaReservationError{Remaining}, *QuotaHardCapError{RetryAfter} (dùng được với errors.As)",
+    "PlanLimits{QuotaTokens, HardCapPermille (1100), LimitRPS, Burst, LimitTPM, Period}",
+    "Cấu hình: plans[], tenants[].plan, tenants[].valid_until, tenants[].keys[] (key_sha256 cũ vẫn nhận); limiter: {quota on|off, prompt_bytes_per_token 3, reservation_ttl, redis: {master_name, sentinel_addrs, username, password_file, sentinel_password_file, call_timeout 150ms, dial_timeout 200ms, pool_size}, degraded: {mode local|open, probe_interval 1s, recover_after 3}, discovery: {dns_name, refresh 5s, static_replicas 1}}; config_reload.enabled",
+    "Validate: limiter_impl ∈ {noop, redis}; redis cần master_name + sentinel_addrs; plan tham chiếu tồn tại; số > 0",
+    "NoopLimiter v2 (cho qua, QuotaState.Known = false → không có header); porttest.Limiter v2; porttest.ScriptedLimiter (trả quyết định lập trình sẵn, không có thuật toán) cho test httpapi"
    ],
    "scope_out": [
-    "Lua và logic limiter (T-16)"
+    "Lua, client Redis (T-16, T-30)",
+    "Gọi limiter trong chat.go (T-29)",
+    "Nạp lại nóng (T-28)"
    ],
    "allowed_paths": [
-    "deploy/compose/**",
-    "src/contexts/llm_gateway/internal/redisx/**",
-    "src/contexts/llm_gateway/internal/discovery/**",
-    "tests/**",
-    "bench/**"
+    "src/contexts/llm_gateway/ports/**",
+    "src/contexts/llm_gateway/config/**",
+    "config/examples/**"
    ],
    "forbidden_paths": [
     "src/contexts/llm_gateway/internal/limiter/**",
+    "src/contexts/llm_gateway/internal/httpapi/**",
     "docs/plans/**"
    ],
    "input_min": [
-    "Cổng M1 đã qua",
-    "IO-5 (bridge)",
-    "go-redis v9.23 (context7)"
+    "D18/A, D19/A, D20/A, D23/A",
+    "BR-11, BR-15, BR-17, R-5, R-6, PC-6",
+    "ports/billing.go:34-43 (port hiện tại)",
+    "config.go:63-67, 123-128, 274-276",
+    "Nhánh sạch: 6 file sửa comment chưa commit trên feat/t08-breaker đã được Owner commit hoặc bỏ"
    ],
-   "depends_on": [
-    "T-14"
-   ],
+   "depends_on": [],
    "ac_refs": [
     "AC-9",
-    "AC-11",
-    "AC-12",
-    "AC-29",
+    "AC-10",
     "AC-37",
     "AC-44",
     "AC-45",
     "AC-53"
    ],
    "done_when": [
-    "Profile ha healthy; kill primary được đề bạt",
-    "Test M2 tồn tại và đỏ đúng lý do (chưa có limiter)",
-    "Task chi tiết M2 được tl-decision vòng sau sinh"
+    "go build ./..., go vet ./..., go test ./... xanh; golangci-lint 0 lỗi",
+    "porttest v2 xanh với Noop và ScriptedLimiter",
+    "Test cấu hình cho trường mới (hợp lệ, sai, key_sha256 cũ); ba file config/examples hiện có vẫn nạp được",
+    "Owner duyệt chữ ký port trong PR trước khi bắt đầu T-16"
    ],
-   "switch": "limiter.impl=noop cho tới T-16.",
-   "rollback": "docker compose --profile ha down -v; revert.",
+   "switch": "features.limiter_impl = noop (mặc định); limiter.quota = off.",
+   "rollback": "Revert PR ≤ 10 phút; khi noop không đổi hành vi runtime.",
    "quality_gates": [
-    "Khoá Redis dùng hash tag {tenant}",
-    "Không request nào chờ Redis quá 1 s (timeout client)"
+    "Không dùng số thực cho tỉ lệ/token (permille, số nguyên)",
+    "Mọi định danh export có doc comment",
+    "Trường YAML mới đều tuỳ chọn (KnownFields(true) không làm hỏng file cũ)",
+    "Lỗi có kiểu, bọc bằng %w"
    ],
    "cost": {
-    "time": "AI 5–7 h; Owner 2 h",
+    "time": "AI 3–4 h; Owner review 1 h",
+    "budget": "0 USD",
+    "resources": "AI, Owner"
+   },
+   "risks": [
+    "Hình port sai làm T-16 phải sửa — giảm bằng Owner ký port trước"
+   ],
+   "confidence": {
+    "score": 80,
+    "reason": "Phạm vi rõ, có port cũ và porttest làm mẫu."
+   },
+   "stop_and_ask": [
+    "Owner muốn đổi hình port",
+    "Cần số thực ở đâu đó trong hợp đồng"
+   ]
+  },
+  {
+   "id": "T-28",
+   "title": "[AI implement · M2] Snapshot tenant/gói nạp lại nóng, nhiều key mỗi tenant, gateway -gen-key, AC-37",
+   "decision_ref": "D23/A",
+   "role": "AI implement",
+   "goal": "Đáp ứng AC-37 và điều kiện S-9 (sinh/xoay/thu hồi key) mà không cần DB.",
+   "scope_in": [
+    "internal/tenantcfg: Snapshot (map sha256 → tenant, plans), Store bằng atomic.Pointer, Poller 5 s (mtime+size rồi sha256 nội dung), nạp toàn bộ hoặc giữ cũ; metric config_reload_total{result}, gauge config_snapshot_generation",
+    "config.ParseReloadable: chỉ phần tenants + plans, cùng luật validate",
+    "Auth đọc snapshot một lần mỗi request; key hết hạn (keys[].expires_at) → 401 invalid_api_key",
+    "AC-37: tenant có valid_until đã qua → 403 subscription_expired ngay sau auth, không gọi limiter/backend, không phát usage event",
+    "gateway -gen-key: in tiền tố lgw_ + base62 của 24 byte crypto/rand (192 bit) và sha256; giữ -hash-key",
+    "README: mục xoay/thu hồi key; ví dụ cấu hình hai key cho một tenant"
+   ],
+   "scope_out": [
+    "Đổi key demo sk-demo-123 sang tiền tố lgw_demo_ và từ chối key demo khi env=aws (hoãn tới T-20/M6)"
+   ],
+   "allowed_paths": [
+    "src/contexts/llm_gateway/internal/tenantcfg/**",
+    "src/contexts/llm_gateway/internal/httpapi/middleware.go",
+    "src/contexts/llm_gateway/internal/httpapi/httpapi.go",
+    "src/contexts/llm_gateway/internal/httpapi/*_test.go",
+    "src/contexts/llm_gateway/config/**",
+    "src/contexts/llm_gateway/app/app.go",
+    "cmd/gateway/main.go",
+    "config/examples/**",
+    "README.md",
+    "tests/integration/**"
+   ],
+   "forbidden_paths": [
+    "src/contexts/llm_gateway/internal/limiter/**",
+    "src/contexts/llm_gateway/internal/httpapi/chat.go",
+    "docs/plans/**"
+   ],
+   "input_min": [
+    "T-15 (kiểu cấu hình)",
+    "D23/A",
+    "security-scan S-9 recommendation",
+    "middleware.go:138-158, httpapi.go:47-56"
+   ],
+   "depends_on": [
+    "T-15"
+   ],
+   "ac_refs": [
+    "AC-37"
+   ],
+   "done_when": [
+    "Test: hai key cùng hợp lệ; xoá một hash → 401 trong ≤ 2 chu kỳ poll; file hỏng → giữ snapshot cũ + metric error",
+    "Test AC-37: 403 subscription_expired, mock backend nhận 0 request, Store spy không có CompleteWithOutbox",
+    "Test -gen-key: độ dài, bảng chữ base62, entropy từ crypto/rand",
+    "goleak sạch; go test -race xanh trên CI Linux"
+   ],
+   "switch": "config_reload.enabled (mặc định false; bật trong gateway.ha.yaml). Kiểm subscription chỉ áp khi tenant có valid_until.",
+   "rollback": "config_reload.enabled = false + khởi động lại (≤ 5 phút); revert PR (≤ 10 phút).",
+   "quality_gates": [
+    "Không log key, hash hay tiền tố key",
+    "Reload là tất cả hoặc không",
+    "Không goroutine rò (goleak)",
+    "Có test nhánh lỗi cho 401/403"
+   ],
+   "cost": {
+    "time": "AI 4–6 h; Owner review 1 h",
+    "budget": "0 USD",
+    "resources": "AI, Owner"
+   },
+   "risks": [
+    "mtime trên bind mount Windows cập nhật trễ — so sha256 nội dung mỗi chu kỳ (file nhỏ)"
+   ],
+   "confidence": {
+    "score": 80,
+    "reason": "Phạm vi nhỏ, mẫu rõ."
+   },
+   "stop_and_ask": [
+    "Owner/security muốn thu hồi < 5 s",
+    "Cần đổi hành vi auth cho tenant cũ"
+   ]
+  },
+  {
+   "id": "T-29",
+   "title": "[AI implement · M2] Nối limiter vào luồng request: thứ tự D6, ước lượng prompt, x-quota-*, 429 theo BR-17, settle và tách within/overage",
+   "decision_ref": "D19/A, D20/A, D18/A",
+   "role": "AI implement",
+   "goal": "httpapi gọi đúng hợp đồng T-15 để khi Owner cắm limiter Redis vào là các AC M2 chạy được.",
+   "scope_in": [
+    "chat.go: sau tra model → CheckRate → 429 rate_limit_exceeded, Retry-After = ceil giây ≥ 1 từ quyết định (thay giá trị cố định 1 s ở chat.go:64-67)",
+    "Sau Claim → ước lượng prompt (estimate.go: ceil(tổng byte nội dung / k) + 4 × số message) + max_tokens hoặc default của model → Reserve",
+    "QuotaReservationError → 429 quota_reservation_exceeded, không Retry-After, error.remaining_tokens = N, message nêu số còn lại và gợi ý giảm max_tokens; QuotaHardCapError → 429 quota_hard_cap_exceeded, Retry-After tới đầu kỳ sau (apierror thêm trường remaining_tokens tuỳ chọn)",
+    "Header x-quota-used-tokens, x-quota-limit-tokens, x-quota-overage-tokens từ QuotaState (trước Relay với stream, trước Write với non-stream); QuotaState.Known = false → không đặt header",
+    "Settle trước CompleteWithOutbox (non-stream và OnComplete của stream); UsageEvent.WithinTokens/OverageTokens/Period lấy từ Settlement (PC-6, BR-15); lỗi trước khi sinh token → Release; client ngắt giữa stream → Settle theo token đã sinh",
+    "app.go buildLimiter: noop | redis (tạm trả lỗi: redis limiter chưa có, chờ T-16)",
+    "Metric limiter_decisions_total{result}, reservation_estimate_ratio (prompt thật / ước lượng)"
+   ],
+   "scope_out": [
+    "Thuật toán limiter, Lua, Redis",
+    "Sửa port (quay về T-15)"
+   ],
+   "allowed_paths": [
+    "src/contexts/llm_gateway/internal/httpapi/**",
+    "src/contexts/llm_gateway/apierror/**",
+    "src/contexts/llm_gateway/app/app.go",
+    "src/contexts/llm_gateway/internal/obs/**",
+    "tests/integration/**"
+   ],
+   "forbidden_paths": [
+    "src/contexts/llm_gateway/internal/limiter/**",
+    "src/contexts/llm_gateway/ports/**",
+    "docs/plans/**"
+   ],
+   "input_min": [
+    "T-15 (port v2, ScriptedLimiter)",
+    "T-28 (auth đọc snapshot; tránh đụng cùng file)",
+    "D6/A (7) thứ tự",
+    "BR-17, AC-10, AC-45, AC-53",
+    "D20/A công thức"
+   ],
+   "depends_on": [
+    "T-15",
+    "T-28"
+   ],
+   "ac_refs": [
+    "AC-9",
+    "AC-10",
+    "AC-44",
+    "AC-45",
+    "AC-53"
+   ],
+   "done_when": [
+    "Test với ScriptedLimiter cho từng nhánh 429 (header, body, có/không Retry-After)",
+    "Test thứ tự gọi bằng spy: CheckRate trước Claim, Reserve sau Claim; 409/422 không gọi Reserve",
+    "Test header trên stream và non-stream; Release khi upstream 503; Settle khi client ngắt",
+    "Test UsageEvent tách within/overage và Period theo lúc kết thúc",
+    "Với limiter_impl = noop: response giống M1 (không header x-quota-*), benchmark đường chat không tăng cấp phát"
+   ],
+   "switch": "features.limiter_impl = noop giữ hành vi M1 (đã test).",
+   "rollback": "limiter_impl = noop + khởi động lại (≤ 5 phút); revert PR (≤ 10 phút).",
+   "quality_gates": [
+    "Retry-After số nguyên ≥ 1; 429 reservation không có Retry-After",
+    "Không log key hay nội dung prompt",
+    "Lời gọi limiter dùng context có deadline, không chặn > call_timeout",
+    "Có test nhánh lỗi cho mọi mã 429"
+   ],
+   "cost": {
+    "time": "AI 4–6 h; Owner review 1 h",
+    "budget": "0 USD",
+    "resources": "AI, Owner"
+   },
+   "risks": [
+    "Settle thêm 1 round-trip trước response/[DONE] (đo ở T-34)",
+    "Ngôn ngữ message khác chữ trong AC (Q10)"
+   ],
+   "confidence": {
+    "score": 78,
+    "reason": "Điểm chạm rõ trong chat.go; phụ thuộc hình port T-15."
+   },
+   "stop_and_ask": [
+    "Port T-15 thiếu thông tin cần cho header/settle",
+    "Owner muốn message tiếng Việt (Q10)"
+   ]
+  },
+  {
+   "id": "T-30",
+   "title": "[AI scaffold · M2] Redis Sentinel HA có ACL, HAProxy + 3 gateway (profile ha) và gói redisx",
+   "decision_ref": "D10/A, D24/A, D21/A",
+   "role": "AI scaffold",
+   "goal": "Có topology và client Redis để Owner chạy limiter thật và để chạy chaos AC-12/AC-29.",
+   "scope_in": [
+    "go.mod: github.com/redis/go-redis/v9 v9.23.x",
+    "internal/redisx: New từ cấu hình → NewFailoverClient (MasterName, SentinelAddrs, Username/Password đọc từ file, SentinelPassword, DialTimeout 200 ms, Read/WriteTimeout = call_timeout 150 ms, MaxRetries 0, PoolSize, DisableIdentity); Script (EVALSHA → EVAL khi NOSCRIPT); Probe (PING); metric redis_call_duration_seconds{script}, redis_errors_total{kind}; không log mật khẩu",
+    "Compose profile ha: redis-secrets-init (sinh users.acl, sentinel.conf, gateway.pass vào volume), redis-1 primary + redis-2/3 replica (masteruser/masterauth), sentinel-1..3 (quorum 2, down-after-milliseconds 5000, failover-timeout 10000, resolve-hostnames, announce-hostnames, auth-user/auth-pass), gateway-ha (scale 3, không publish cổng, đọc config/examples/gateway.ha.yaml), haproxy (balance random, server-template + resolvers Docker 127.0.0.11, publish 127.0.0.1:8088), Prometheus của otel-lgtm scrape gateway-ha bằng dns_sd",
+    "ACL: user default off; gateway ~{t:* +evalsha +eval +script|load +ping; replica; sentinel theo tài liệu Redis; ops (debug) — mật khẩu chỉ trong volume",
+    "docs/runbook.md: dựng, xem log sentinel, lấy mật khẩu ops, kill primary thủ công"
+   ],
+   "scope_out": [
+    "Lua và limiter (T-16, T-33)",
+    "Discovery (T-31)",
+    "Script chaos và CI (T-32)"
+   ],
+   "allowed_paths": [
+    "deploy/compose/**",
+    "config/examples/gateway.ha.yaml",
+    "src/contexts/llm_gateway/internal/redisx/**",
+    "go.mod",
+    "go.sum",
+    "docs/runbook.md"
+   ],
+   "forbidden_paths": [
+    "src/contexts/llm_gateway/internal/limiter/**",
+    ".github/**",
+    "docs/plans/**"
+   ],
+   "input_min": [
+    "T-15 (cấu hình limiter.redis)",
+    "D10/A, D24/A",
+    "context7 go-redis v9.23.0; tài liệu Redis sentinel ACL",
+    "Không dùng image Bitnami; ghim digest như compose hiện có"
+   ],
+   "depends_on": [
+    "T-15"
+   ],
+   "ac_refs": [
+    "AC-9",
+    "AC-12",
+    "AC-29"
+   ],
+   "done_when": [
+    "docker compose -f deploy/compose/compose.yaml --profile ha up -d --wait --scale gateway-ha=3 healthy; ghi docker stats (RAM)",
+    "Test redisx (tag integration): user gateway EVALSHA OK; FLUSHALL/KEYS → NOPERM; không mật khẩu → NOAUTH",
+    "Kill redis-1 thủ công → sentinel đề bạt replica (log), redisx ghi được vào primary mới",
+    "getent hosts gateway-ha trong container trả 3 IP (kiểm D22)",
+    "git grep không thấy mật khẩu; Trivy secret scan sạch"
+   ],
+   "switch": "Profile ha opt-in; gateway.ha.yaml để limiter_impl = noop tới T-16.",
+   "rollback": "docker compose --profile ha down -v; revert PR (≤ 5 phút).",
+   "quality_gates": [
+    "Image chính thức ghim digest (redis:8.x, haproxy:3.x)",
+    "Cổng chỉ bind 127.0.0.1",
+    "Mỗi lệnh Redis ≤ 150 ms, tổng chờ < 1 s",
+    "Không mật khẩu trong log, env dump hay repo"
+   ],
+   "cost": {
+    "time": "AI 5–7 h; Owner 1 h (review + chạy)",
+    "budget": "0 USD",
+    "resources": "AI, Owner"
+   },
+   "risks": [
+    "Sentinel trong Docker cần announce-hostnames",
+    "RAM profile ha (3 gateway + 6 Redis + HAProxy + otel-lgtm) khoảng 3–3,5 GB",
+    "go-redis cần lệnh ngoài ACL → NOPERM"
+   ],
+   "confidence": {
+    "score": 76,
+    "reason": "Thành phần quen thuộc; tương tác ACL + go-redis + Docker DNS chưa kiểm."
+   },
+   "stop_and_ask": [
+    "ACL chặn lệnh go-redis bắt buộc và cách sửa cần quyền rộng hơn",
+    "RAM Docker không đủ"
+   ]
+  },
+  {
+   "id": "T-31",
+   "title": "[AI implement · M2] Discovery DNS cho số replica N",
+   "decision_ref": "D22/A",
+   "role": "AI implement",
+   "goal": "Cung cấp N cho limiter cục bộ, đổi ≤ 30 s khi scale (AC-12c).",
+   "scope_in": [
+    "internal/discovery.DNS cài ports.Discovery: tra limiter.discovery.dns_name mỗi 5 s, N = số IP khác nhau, giữ giá trị tốt cuối khi lỗi, tối thiểu 1; Count(); static_replicas khi không có dns_name",
+    "Metric gateway_peers; log INFO khi N đổi",
+    "Resolver giả trong test"
+   ],
+   "scope_out": [
+    "Nối vào limiter (T-33)"
+   ],
+   "allowed_paths": [
+    "src/contexts/llm_gateway/internal/discovery/**"
+   ],
+   "forbidden_paths": [
+    "src/contexts/llm_gateway/internal/limiter/**",
+    "docs/plans/**"
+   ],
+   "input_min": [
+    "ports.Discovery (platform.go:17-20)",
+    "D22/A",
+    "T-15 cấu hình discovery"
+   ],
+   "depends_on": [
+    "T-15"
+   ],
+   "ac_refs": [
+    "AC-12"
+   ],
+   "done_when": [
+    "Test: 3 → 4 IP được thấy trong ≤ 1 chu kỳ; lỗi DNS giữ giá trị cũ; rỗng → 1",
+    "goleak sạch"
+   ],
+   "switch": "dns_name rỗng → static_replicas.",
+   "rollback": "Xoá dns_name + khởi động lại (≤ 5 phút).",
+   "quality_gates": [
+    "Không goroutine rò",
+    "Không chặn đường nóng (đọc giá trị atomic)"
+   ],
+   "cost": {
+    "time": "AI 1–2 h",
     "budget": "0 USD",
     "resources": "AI"
    },
    "risks": [
-    "Sentinel trong Docker cần announce-hostnames"
+    "DNS Docker Desktop khác Linux"
    ],
    "confidence": {
-    "score": 72,
-    "reason": "Mức mốc, sẽ chi tiết lại."
+    "score": 80,
+    "reason": "Nhỏ, tách biệt."
    },
    "stop_and_ask": [
-    "Kết quả cổng M1 đổi giả định (vd p99 đã sát 5 ms)"
+    "getent ở T-30 không trả đủ IP"
    ]
   },
   {
-   "id": "T-16",
-   "title": "[OWNER CORE · M2 mức mốc] Lua token bucket, quota theo kỳ, giữ chỗ/hoàn trả, chế độ suy giảm",
-   "decision_ref": "D10/A",
-   "role": "OWNER CORE",
-   "goal": "Đạt M-8 và các AC M2.",
+   "id": "T-32",
+   "title": "[AI scaffold · M2] Test viết trước (đỏ/skip đúng lý do), harness chaos, k6 nhiều tenant, Redis trong CI",
+   "decision_ref": "D25/A, D18/A, D19/A, D21/A",
+   "role": "AI scaffold",
+   "goal": "Owner có bộ test làm tiêu chí xong cho T-16/T-33 trước khi viết Lua.",
    "scope_in": [
-    "Lua: bucket request/s và token/phút, giữ chỗ prompt + max_tokens, hoàn trả ≤ 1 s, chặn cứng 1,1 × T, tách within/overage",
-    "Kỳ tháng lịch UTC, gán theo thời điểm kết thúc",
-    "Limiter cục bộ limit/N khi mất Redis, quay về ≤ 30 s",
-    "Header x-quota-*"
+    "internal/limiter/*_test.go (chỉ file test, theo CONTRIBUTING): factory do Owner điền; nil → t.Skip với lý do T-16. Test trên Redis thật (tag integration, REDIS_ADDR): AC-9 với fake clock (20 req/s × 60 s, giới hạn 10, burst 10 → chấp nhận ≤ 616); AC-10 (đã dùng 105.000: giữ 8.500 → remaining 5.000; giữ 4.500 OK; 20 goroutine không vượt 110.000); AC-44 (ranh kỳ, fake clock); AC-45 (a) header, (b) hard cap + Retry-After tới đầu kỳ sau; AC-53 (3 lần thử, sau 1 s không còn member giữ chỗ); giữ chỗ hết hạn sau khi giả lập replica chết; script nguyên tử với 50 goroutine",
+    "Test suy giảm: proxy TCP trong test cắt/bật kết nối Redis + Discovery giả: AC-12 (a)(b)(c), quay về ≤ 30 s, không lời gọi nào > 1 s",
+    "tests/chaos (tag chaos, chương trình Go gọi docker compose qua os/exec, không cần bash): AC-29 (kill primary dưới tải 100 req/s, đo thời gian tới lần ghi đầu vào primary mới), AC-12 (dừng mọi node Redis, scale 3 → 4); kết quả JSON vào bench/results",
+    "bench/k6/m2_ratelimit.js: nhiều tenant (AC-9 20 vs 10 req/s; AC-11 ồn ào 10× và tenant thường; AC-12b 24 req/s), đếm 200/429 theo tenant",
+    "tests/sdk: AC-45(b) SDK ném RateLimitError; AC-53 không có Retry-After",
+    ".github/workflows/ci.yml: services redis (ghim digest, health-cmd) cho job integration, env REDIS_ADDR"
    ],
    "scope_out": [
-    "Ledger (M3)"
+    "Mã limiter và Lua"
    ],
    "allowed_paths": [
-    "src/contexts/llm_gateway/internal/limiter/**",
-    "docs/adr/**"
+    "src/contexts/llm_gateway/internal/limiter/*_test.go",
+    "src/contexts/llm_gateway/internal/limiter/testdata/**",
+    "tests/**",
+    "bench/k6/**",
+    "bench/scripts/**",
+    ".github/workflows/ci.yml"
    ],
    "forbidden_paths": [
-    "src/contexts/billing/**",
+    "src/contexts/llm_gateway/internal/limiter/*.go (trừ *_test.go)",
+    "src/contexts/llm_gateway/internal/limiter/**/*.lua",
     "docs/plans/**"
    ],
    "input_min": [
-    "T-15",
-    "BR-11, BR-13, BR-15, R-5..R-7"
+    "T-15 port v2",
+    "T-29 (đụng tests/integration trước)",
+    "T-30 profile ha",
+    "T-31 discovery",
+    "AC-9..AC-12, AC-29, AC-44, AC-45, AC-53, M-8"
    ],
    "depends_on": [
-    "T-15"
+    "T-15",
+    "T-29",
+    "T-30",
+    "T-31"
    ],
    "ac_refs": [
     "AC-9",
@@ -6145,30 +9032,274 @@
     "AC-53"
    ],
    "done_when": [
-    "Mọi test M2 xanh",
-    "README có M-8 và thời gian failover Redis (AC-29)",
-    "Cổng M2 ký",
-    "Owner viết ADR trong docs/adr/ cho Lua limiter và chế độ suy giảm (mọi task OWNER CORE kết thúc bằng ADR, Q1)"
+    "Test biên dịch; skip với lý do T-16/T-33 khi chưa có factory; CI xanh",
+    "Harness chaos chạy được với limiter noop và báo vượt biên (đỏ đúng lý do)",
+    "k6 m2_ratelimit.js chạy được qua HAProxy 127.0.0.1:8088",
+    "Owner review bộ test và đồng ý đó là tiêu chí xong"
    ],
-   "switch": "limiter.impl: noop|redis.",
-   "rollback": "limiter.impl=noop (≤ 2 phút).",
+   "switch": "Không áp dụng runtime: chỉ test; chaos chạy tay, không chạy trong CI.",
+   "rollback": "Revert PR (≤ 10 phút).",
    "quality_gates": [
-    "Script Lua nguyên tử, không KEYS *",
-    "Test ranh giới kỳ với fake clock"
+    "Test tất định (fake clock) khi có thể; ngưỡng thời gian có biên",
+    "Kết quả chaos kèm env.json",
+    "Image Redis trong CI ghim digest"
    ],
    "cost": {
-    "time": "Owner 14–18 h",
+    "time": "AI 6–8 h; Owner review 1–2 h",
     "budget": "0 USD",
-    "resources": "Owner"
+    "resources": "AI, Owner"
    },
    "risks": [
-    "Chấp nhận dư khi failover vượt 10%"
+    "Test chaos trên Docker Desktop chập chờn về thời gian"
    ],
    "confidence": {
-    "score": 72,
-    "reason": "Mức mốc."
+    "score": 76,
+    "reason": "Nhiều kịch bản; chaos phụ thuộc môi trường."
    },
-   "stop_and_ask": []
+   "stop_and_ask": [
+    "AC nào không viết được test tất định"
+   ]
+  },
+  {
+   "id": "T-16",
+   "title": "[OWNER CORE · M2] Lua rate bucket + quota giữ chỗ/settle + adapter Go (đường phân tán)",
+   "decision_ref": "D18/A, D19/A, D20/A",
+   "role": "OWNER CORE",
+   "goal": "AC-9, AC-10, AC-44, AC-45, AC-53 xanh trên Redis thật.",
+   "scope_in": [
+    "lua/rate.lua: bucket request/s theo milli-token, ARGV now_ms/rate/burst, chặn lùi đồng hồ, PEXPIRE; trả allowed/retry_after_ms",
+    "lua/reserve.lua: quét ≤ 64 giữ chỗ hết hạn; hard cap; reservation_exceeded với remaining; trừ bucket token/phút; ZADD; trả used/reserved",
+    "lua/settle.lua: ZREM ở kỳ bắt đầu → reserved −=; used(kỳ kết thúc) += token thật; within/overage theo T; PEXPIREAT khoá kỳ",
+    "go:embed; limiter.Redis cài ports.Limiter v2 qua redisx.Script; Retry-After: rate ceil ≥ 1 s, hard cap = giây tới 00:00 UTC ngày 1 kỳ sau theo Clock",
+    "Tạm thời (tới T-33): lỗi Redis → cho qua + metric limiter_redis_errors_total",
+    "app.go buildLimiter case redis; điền factory test của T-32",
+    "ADR 0003: D18 + D19 + D20 (Q1)"
+   ],
+   "scope_out": [
+    "Chế độ suy giảm (T-33)",
+    "Ledger (M3)"
+   ],
+   "allowed_paths": [
+    "src/contexts/llm_gateway/internal/limiter/**",
+    "src/contexts/llm_gateway/app/app.go",
+    "src/contexts/llm_gateway/config/config.go",
+    "docs/adr/**"
+   ],
+   "forbidden_paths": [
+    "src/contexts/llm_gateway/internal/httpapi/**",
+    "src/contexts/llm_gateway/ports/**",
+    "src/contexts/billing/**",
+    "docs/plans/**"
+   ],
+   "input_min": [
+    "T-15 port v2",
+    "T-29 httpapi đã gọi port",
+    "T-30 redisx + profile ha",
+    "T-32 bộ test",
+    "BR-11, BR-13, BR-15, R-5..R-7, PC-6",
+    "D18/A, D19/A"
+   ],
+   "depends_on": [
+    "T-15",
+    "T-29",
+    "T-30",
+    "T-32"
+   ],
+   "ac_refs": [
+    "AC-9",
+    "AC-10",
+    "AC-44",
+    "AC-45",
+    "AC-53"
+   ],
+   "done_when": [
+    "Test T-32 cho AC-9, AC-10, AC-44, AC-45, AC-53 xanh trên Redis thật (job integration CI)",
+    "porttest v2 xanh",
+    "Script không dùng KEYS/SCAN; mọi khoá truyền qua KEYS[] và có {t:<tenant>}",
+    "SLOWLOG không có script > 1 ms khi chạy k6 1000 req/s một tenant trong profile ha",
+    "Diễn tập rollback: đổi về noop trong profile ha → 429 dừng (ghi lại)",
+    "ADR 0003 do Owner viết, trạng thái accepted"
+   ],
+   "switch": "features.limiter_impl = redis | noop; limiter.quota = on | off.",
+   "rollback": "limiter_impl = noop, khởi động lại lần lượt (≤ 5 phút); khoá Redis tự hết hạn hoặc down -v.",
+   "quality_gates": [
+    "Nguyên tử mỗi lời gọi",
+    "Chỉ số nguyên (milli-token, ms) trong Lua",
+    "Không lưu key/PII trong Redis",
+    "Test ranh giới kỳ với fake clock",
+    "Retry-After số nguyên ≥ 1"
+   ],
+   "cost": {
+    "time": "Owner 10–13 h (Lua 6–8, adapter 2–3, ADR 1–2); AI review 1–2 h",
+    "budget": "0 USD",
+    "resources": "Owner, AI review"
+   },
+   "risks": [
+    "Lỗi chuyển kỳ trong settle",
+    "Trôi số thực nếu quên milli-token"
+   ],
+   "confidence": {
+    "score": 77,
+    "reason": "Có test viết trước và port đã ký; Lua chưa viết."
+   },
+   "stop_and_ask": [
+    "Cần đổi port",
+    "Script > 1 ms",
+    "AC-10 song song vượt 110.000"
+   ]
+  },
+  {
+   "id": "T-33",
+   "title": "[OWNER CORE · M2] Chế độ suy giảm: phát hiện lỗi Redis, limiter cục bộ limit/N, quay về phân tán",
+   "decision_ref": "D21/A, D22/A",
+   "role": "OWNER CORE",
+   "goal": "AC-12 và AC-29 trong biên M-8.",
+   "scope_in": [
+    "Máy trạng thái distributed/degraded: lỗi/timeout đầu → degraded; dò PING mỗi 1 s, 3 lần OK → distributed",
+    "Bucket cục bộ mỗi tenant: rate = limit/N, burst = max(1, burst/N), N từ discovery (T-31)",
+    "Quota khi suy giảm: ảnh chụp used/T cuối + phần dùng cục bộ; header từ ảnh chụp; không ghi bù (D21/A, Q8)",
+    "Metric limiter_degraded, limiter_mode_transitions_total, local_bucket_rejections_total; WARN mỗi lần chuyển",
+    "app.go: truyền Discovery vào limiter",
+    "ADR 0004: D21 + D22"
+   ],
+   "scope_out": [
+    "Ghi bù khi Redis về (D21/B, chỉ khi Q8 yêu cầu)"
+   ],
+   "allowed_paths": [
+    "src/contexts/llm_gateway/internal/limiter/**",
+    "src/contexts/llm_gateway/app/app.go",
+    "docs/adr/**"
+   ],
+   "forbidden_paths": [
+    "src/contexts/llm_gateway/internal/httpapi/**",
+    "src/contexts/llm_gateway/ports/**",
+    "docs/plans/**"
+   ],
+   "input_min": [
+    "T-16",
+    "T-31",
+    "T-32 test suy giảm + chaos",
+    "BR-13, R-7, AC-12, AC-29, M-8"
+   ],
+   "depends_on": [
+    "T-16",
+    "T-31",
+    "T-32"
+   ],
+   "ac_refs": [
+    "AC-12",
+    "AC-29"
+   ],
+   "done_when": [
+    "Test suy giảm T-32 xanh (AC-12 a/b/c, quay về ≤ 30 s)",
+    "Chaos AC-29 trên profile ha: đề bạt + gateway ghi primary mới ≤ 15 s; histogram chờ Redis max < 1 s; chấp nhận ≤ giới hạn × 1,10 trong cửa sổ failover",
+    "Chaos AC-12 trong biên; ghi số vào bench/results",
+    "Diễn tập rollback degraded.mode = open",
+    "ADR 0004 accepted"
+   ],
+   "switch": "limiter.degraded.mode = local | open (mặc định local).",
+   "rollback": "degraded.mode = open hoặc limiter_impl = noop, khởi động lại (≤ 5 phút).",
+   "quality_gates": [
+    "Không lời gọi đường nóng nào chờ > call_timeout",
+    "Không goroutine mỗi request; goleak",
+    "go test -race xanh trên CI",
+    "Chuyển trạng thái ≤ 1 lần/3 s khi Redis hỏng ổn định"
+   ],
+   "cost": {
+    "time": "Owner 6–8 h; AI review 1 h",
+    "budget": "0 USD",
+    "resources": "Owner, AI review"
+   },
+   "risks": [
+    "AC-12(b) từ chối oan > 5% do HAProxy random lệch",
+    "Thời gian failover trên Docker Desktop"
+   ],
+   "confidence": {
+    "score": 76,
+    "reason": "Mẫu giống breaker; phân phối tải và failover chưa đo."
+   },
+   "stop_and_ask": [
+    "Từ chối oan > 5% sau khi chỉnh burst/N",
+    "Failover > 15 s do Docker"
+   ]
+  },
+  {
+   "id": "T-34",
+   "title": "[Owner + AI] Cổng số đo M2: M-8 ba chế độ, AC-11, AC-29, M-1 khi bật limiter, README, yêu cầu re-plan M3",
+   "decision_ref": "D18/A, D19/A, D21/A, D16/A",
+   "role": "Owner (đo, viết số, ký cổng) + AI (chạy script, tổng hợp)",
+   "goal": "Qua cổng BR-1 của M2 bằng số thật; T-14 phải ký trước (REF-3).",
+   "scope_in": [
+    "k6 m2_ratelimit 3 lần (trung vị) trên profile ha: Redis bình thường, đang failover, mất Redis",
+    "AC-11: p99 tenant thường khi có tenant ồn ào so với chạy một mình",
+    "AC-29: thời gian failover đo được",
+    "M-1 khi bật limiter (cùng phương pháp T-14) và chênh so với T-14",
+    "README: dòng M-8 (ba chế độ), thời gian failover Redis, M-1 có limiter, phương pháp",
+    "Checklist BR-1 của M2 trong PR"
+   ],
+   "scope_out": [
+    "Tối ưu pprof (M5)"
+   ],
+   "allowed_paths": [
+    "bench/results/**",
+    "README.md",
+    "docs/runbook.md"
+   ],
+   "forbidden_paths": [
+    "src/**",
+    "docs/plans/**"
+   ],
+   "input_min": [
+    "T-14 đã ký",
+    "Script T-32",
+    "M-8, M-1, AC-11, AC-29"
+   ],
+   "depends_on": [
+    "T-14",
+    "T-16",
+    "T-28",
+    "T-29",
+    "T-33"
+   ],
+   "ac_refs": [
+    "AC-9",
+    "AC-10",
+    "AC-11",
+    "AC-12",
+    "AC-29",
+    "AC-37",
+    "AC-44",
+    "AC-45",
+    "AC-53"
+   ],
+   "done_when": [
+    "bench/results/<ngày>-<sha>/ có raw, env, summary cho từng kịch bản",
+    "README có M-8, thời gian failover, M-1 có limiter",
+    "Owner ký checklist M2",
+    "Yêu cầu chạy tl-decision cho M3"
+   ],
+   "switch": "Không áp dụng runtime: là bước đo.",
+   "rollback": "Không áp dụng: số sai phương pháp thì đo lại và thay kèm ghi chú.",
+   "quality_gates": [
+    "BR-8: số nào cũng có dữ liệu thô, phần cứng, phiên bản",
+    "Lần chạy bị loại có lý do"
+   ],
+   "cost": {
+    "time": "Owner 3–5 h; AI 1–2 h",
+    "budget": "0 USD",
+    "resources": "Owner, AI"
+   },
+   "risks": [
+    "M-1 có limiter > 5 ms do 3 round-trip Redis trên Docker Desktop"
+   ],
+   "confidence": {
+    "score": 76,
+    "reason": "Quy trình rõ; kết quả chưa biết."
+   },
+   "stop_and_ask": [
+    "M-8 không đạt: hỏi Owner tối ưu hay ghi số thật",
+    "M-1 có limiter > 5 ms"
+   ]
   },
   {
    "id": "T-17",
@@ -6206,13 +9337,13 @@
     "docs/plans/**"
    ],
    "input_min": [
-    "Cổng M2 đã qua",
+    "Cổng M2 đã qua (T-34)",
     "D6/A, D7/A, D8/A",
     "REF-1, REF-2 (owner_confirmed_refinements)",
     "Q4 đã chấp nhận: 'rejected' ghi theo lô best-effort"
    ],
    "depends_on": [
-    "T-16"
+    "T-34"
    ],
    "ac_refs": [
     "AC-14",
@@ -7052,63 +10183,135 @@
     "switch_rollback": "cache.impl=noop ≤ 5 phút.",
     "tradeoff": "Chung tài nguyên Postgres.",
     "fallback": "C vector DB riêng nếu PO đổi phạm vi."
+   },
+   {
+    "decision": "D18 Thuật toán rate limit",
+    "option": "A — token bucket HASH mỗi tenant, thời gian gateway truyền vào + chặn lùi",
+    "confidence": 80,
+    "impact": "Gói limiter mới + 1 round-trip Redis; API chỉ đổi giá trị Retry-After.",
+    "switch_rollback": "limiter_impl=noop, khởi động lại ≤ 5 phút; không dữ liệu không đảo ngược.",
+    "tradeoff": "Phụ thuộc đồng hồ replica để test được bằng fake clock.",
+    "fallback": "B (TIME của Redis) nếu lệch đồng hồ node > 100 ms ở M6."
+   },
+   {
+    "decision": "D19 Quota theo kỳ + giữ chỗ",
+    "option": "A — used/reserved + ZSET giữ chỗ có hạn, settle chuyển kỳ, tách within/overage",
+    "confidence": 78,
+    "impact": "Thêm reserve + settle (2 round-trip); header x-quota-* theo BR-17.",
+    "switch_rollback": "limiter.quota=off hoặc noop ≤ 5 phút; Redis chỉ là bộ đếm tạm.",
+    "tradeoff": "Thêm ~3 h công Owner để giữ chỗ tự lành sau crash.",
+    "fallback": "B nếu script > 1 ms."
+   },
+   {
+    "decision": "D20 Ước lượng prompt",
+    "option": "A — ceil(byte/3) + 4/message, settle bằng token thật",
+    "confidence": 78,
+    "impact": "Không thêm độ trễ đáng kể.",
+    "switch_rollback": "Đổi k ≤ 5 phút.",
+    "tradeoff": "Có thể vượt 1,1T một chút với prompt nhiều ký hiệu.",
+    "fallback": "B tokenizer nếu ratio p95 > 1,5."
+   },
+   {
+    "decision": "D21 Chế độ suy giảm",
+    "option": "A — timeout 150 ms, máy trạng thái, bucket limit/N, quota theo ảnh chụp, không ghi bù",
+    "confidence": 76,
+    "impact": "Không chờ Redis > 150 ms; 429 oan ≤ 5% khi phân phối lệch.",
+    "switch_rollback": "degraded.mode=open hoặc noop ≤ 5 phút.",
+    "tradeoff": "Quota rò trong lúc mất Redis tới khi có đối soát M3 (Q8).",
+    "fallback": "B ghi bù nếu Q8 = cần."
+   },
+   {
+    "decision": "D22 Nguồn N",
+    "option": "A — DNS tên service mỗi 5 s",
+    "confidence": 80,
+    "impact": "Gói discovery mới; một cài đặt cho compose và K8s.",
+    "switch_rollback": "static_replicas ≤ 5 phút.",
+    "tradeoff": "N tạm cao ≤ 5 s khi container vừa lên.",
+    "fallback": "D gossip nếu DNS Docker không đủ IP."
+   },
+   {
+    "decision": "D23 Tenant/gói/key",
+    "option": "A — YAML mở rộng + nạp lại nóng tenants/plans (poll 5 s) + -gen-key 192 bit",
+    "confidence": 80,
+    "impact": "Auth đọc snapshot; AC-37; file cấu hình cũ vẫn chạy.",
+    "switch_rollback": "config_reload.enabled=false ≤ 5 phút.",
+    "tradeoff": "Cấu hình có hai loại (nạp nóng / cần restart).",
+    "fallback": "B restart lần lượt nếu poller lỗi."
+   },
+   {
+    "decision": "D24 Xác thực Redis",
+    "option": "A — init container sinh ACL + mật khẩu vào volume; gateway đọc password_file",
+    "confidence": 75,
+    "impact": "Chỉ profile ha; không secret trong repo.",
+    "switch_rollback": "down -v ≤ 5 phút.",
+    "tradeoff": "Thêm service init, debug cần mật khẩu ops.",
+    "fallback": "B mật khẩu dev + ngoại lệ Trivy có hạn (cần security duyệt)."
+   },
+   {
+    "decision": "D25 Test Lua",
+    "option": "A — Redis thật (service CI + compose), logic Go test với fake clock",
+    "confidence": 82,
+    "impact": "CI thêm 10–20 s.",
+    "switch_rollback": "Bỏ service, test skip ≤ 10 phút.",
+    "tradeoff": "Chậm hơn, cần Docker.",
+    "fallback": "C testcontainers nếu M3 cần nhiều service."
    }
   ],
   "total_cost": {
-   "time": "Công Owner: M1 22–30 h (khoảng 4–5 tuần ở 6 h/tuần); toàn dự án 120–160 h (khoảng 20–27 tuần), vượt mốc tuần 18 (khoảng 108 h) — xem Q6. Công AI không giới hạn bởi lịch Owner nhưng mỗi task cần Owner review.",
-   "budget": "AWS dự kiến 12–30 USD cho 8–12 buổi EKS (1,5–2,5 USD/buổi) trong trần 50; GPU ≤ 100 USD (M5, giá thuê tra lại ở cổng M3); GitHub Actions + GHCR 0 USD cho repo công khai; local 0 USD.",
-   "resources": "1 Owner (lõi, đo, tài liệu, vận hành AWS) + AI (khung, test, CI, review).",
-   "basis": "Ước theo số AC mỗi module và nhịp 6 h/tuần; giá EKS từ trang AWS, giá EC2/ALB/IPv4 từ AWS và nguồn thứ ba, truy cập 2026-11-28."
+   "time": "M2 (vòng này): Owner 24–32 h (T-16 10–13, T-33 6–8, T-34 3–5, review 5–6) + T-14 3–4 h ≈ 4–6 tuần ở 6 h/tuần; AI 26–36 h. So với mức mốc v2 (Owner 16–20 h) tăng 8–12 h vì: điều kiện security S-4/S-9, tách chế độ suy giảm và cổng đo M2 thành task riêng, review từng task AI. Toàn dự án ước 128–172 h công Owner (v2: 120–160 h), vượt mốc tuần 18 (~108 h) — checkpoint T-27 giữ nguyên.",
+   "budget": "M2: 0 USD (local + GitHub Actions công khai). Cả dự án giữ như v2: AWS 12–30 USD trong trần 50; GPU ≤ 100 USD.",
+   "resources": "1 Owner (lõi, đo, ADR) + AI (khung, test, CI, review).",
+   "basis": "Ước theo số dòng Lua/Go dự kiến và thời gian thật của T-07/T-08; số đo tokenizer và byte/token chạy trên máy 2026-12-01; giá AWS/GPU giữ nguồn v2."
   },
-  "scope_summary": "Chi tiết: khung repo + M1 (T-01..T-14). Mức mốc: M2 (T-15, T-16), M3 (T-17..T-20), checkpoint T-27 ở cổng M3 (Q6 + duyệt lại CỔNG 1), M5 (T-21), M4 (T-22), M6 (T-23..T-25), tài liệu (T-26). Mọi task OWNER CORE kết thúc bằng ADR do Owner viết (Q1). Cần duyệt ở CỔNG 2 hai tinh chỉnh AC do Owner xác nhận: REF-1 (AC-52: 'ngay' = ≤ 5 s với 3 replica, có thể một lần 409 in_progress) và REF-2 (AC-47 thêm ca e: backfill từ chối 'key in progress'). po-decision.json không bị sửa; hai tinh chỉnh sẽ được gộp ở lần duyệt lại CỔNG 1 kế tiếp.",
+  "scope_summary": "v3 chia M2 thành 9 task chi tiết (T-15, T-28, T-29, T-30, T-31, T-32 do AI; T-16, T-33 do Owner; T-34 cổng đo) với 8 quyết định mới D18–D25; D1–D17 giữ nguyên. Cần duyệt riêng REF-3: ngoại lệ BR-1 cho phép code M2 trước khi có số M-1 hợp lệ; T-14 đo lại trên máy sạch và phải ký trước cổng M2 (T-34). REF-1, REF-2 vẫn chờ gộp ở T-27. Mọi task OWNER CORE kết thúc bằng ADR (0003 cho D18–D20, 0004 cho D21–D22). Điều kiện security M2 (S-4, S-9) nằm ở T-30 và T-28.",
   "top_risks": [
-   "Lịch: ước 120–160 h công Owner so với khoảng 108 h tới tuần 18; Owner hoãn quyết định tới checkpoint T-27 (giờ thật M1–M3), tới lúc đó giữ rollback đã duyệt.",
-   "M-1 bản (3): hai lần ghi Postgres đồng bộ có thể đẩy p99 thêm quá 5 ms; chỉ biết sau đo ở M3.",
-   "M-6: runner GitHub dùng chung gây nhiễu, có thể vượt 1 báo giả/14 đêm.",
-   "Vòng đời request (D6) có nhiều ca đua; sai sót dẫn tới lệch đối soát — giảm bằng test race, fake clock, 3 replica.",
-   "AWS: IAM destroy theo tag trong repo công khai và tài nguyên sót (ENI/LB) có thể gây chi phí hoặc rủi ro bảo mật — giảm bằng reaper + watchdog + script kiểm sạch."
+   "Lịch: M2 thêm 8–12 h công Owner so với mức mốc; toàn dự án ~128–172 h so với ~108 h tới tuần 18 — quyết ở checkpoint T-27.",
+   "M-1: máy đo nhiễu (lần đo 2026-12-01 không hợp lệ) và M2 thêm 3 round-trip Redis trên đường nóng — T-14 đo lại trên máy sạch với limiter noop, T-34 đo lại khi bật limiter.",
+   "REF-3: code M2 trước khi có số M1; nếu T-14 cho thấy p99 vượt xa 5 ms phải tối ưu M1 khi M2 đang dở — giảm bằng công tắc limiter_impl=noop và T-34 chặn tới khi T-14 ký.",
+   "Chế độ suy giảm: từ chối oan > 5% (AC-12b) do HAProxy random lệch; quota rò khi mất Redis tới khi có đối soát M3 (Q8).",
+   "Hạ tầng Redis local: Sentinel trong Docker (announce-hostnames), ACL chặn lệnh go-redis cần, RAM profile ha ~3–3,5 GB — kiểm sớm ở T-30."
   ],
-  "rollback_summary": "Không có hệ thống cũ. Mỗi module sau M1 tắt được bằng cấu hình (*.impl=noop, scale relay/consumer 0, cache.impl=noop) mà gateway vẫn chạy; revert PR trong ≤ 15 phút. Phần không đảo ngược: bút toán ledger (cố ý append-only, sửa bằng bút toán đảo), tiền AWS/GPU đã chi, image công khai đã bị pull. Môi trường AWS destroy trong 15–25 phút và tự destroy khi quá TTL. Không có mục KHÔNG ROLLBACK."
+  "rollback_summary": "M1 không đổi hành vi khi features.limiter_impl=noop (mặc định, test ở T-29). M2 tắt từng phần bằng cấu hình rồi khởi động lại lần lượt (≤ 5 phút): limiter_impl=noop, limiter.quota=off, limiter.degraded.mode=open, config_reload.enabled=false; profile ha gỡ bằng down -v. M2 không có phần không đảo ngược (Redis chỉ là bộ đếm tạm, ledger chưa có; 429 đã trả không lấy lại được). Từ M3 như v2: bút toán ledger append-only, sửa bằng bút toán đảo; AWS destroy 15–25 phút và tự destroy khi quá TTL. Không có mục KHÔNG ROLLBACK."
  },
  "return_to_po": [],
  "confidence": {
   "score": 76,
-  "raw": 80,
-  "weighted_avg": 77,
+  "raw": 78,
+  "weighted_avg": 78,
   "dimensions": [
    {
     "name": "Hiểu hiện trạng",
-    "score": 19,
-    "reason": "Repo rỗng đã kiểm bằng lệnh; toolchain đã kiểm; đầu vào đọc đủ."
+    "score": 18,
+    "reason": "Đọc mã M1 (chat.go, ports, config, app, middleware, apierror, compose, CI); go test ./... 173 xanh; chạy benchmark tokenizer; biết rõ nhánh và working tree."
    },
    {
     "name": "Bằng chứng",
     "score": 15,
-    "reason": "API Go kiểm bằng go doc; giá EKS, advisory Trivy, GHCR, otel-lgtm có nguồn chính thức; giá EC2 và thời gian tạo MSK từ nguồn thứ ba; một số điểm là hiểu biết chung (đánh dấu inference)."
+    "reason": "go-redis v9.23.0 và Redis (TIME trong script, ACL Sentinel) tra context7; số đo tokenizer/byte-token trên máy; còn suy luận: Docker DNS trả nhiều IP khi scale, lệnh go-redis cần qua ACL, miniredis."
    },
    {
     "name": "Rõ scope",
-    "score": 17,
-    "reason": "M1 chi tiết; Q1–Q6 đã trả lời; tinh chỉnh AC-52/AC-47 ghi tường minh; M2–M6 cố ý ở mức mốc."
+    "score": 16,
+    "reason": "M2 có 9 task, mỗi task có đường dẫn cho phép/cấm, thứ tự sửa file; 4 câu hỏi không chặn đã có mặc định."
    },
    {
     "name": "Khả thi kỹ thuật & chi phí",
     "score": 14,
-    "reason": "Kỹ thuật khả thi; ngân sách AWS đủ ở us-east-1; lịch 6 h/tuần vẫn có thể không đủ cho toàn bộ phạm vi (quyết ở T-27)."
+    "reason": "Kỹ thuật khả thi; M2 tăng 8–12 h công Owner; lịch toàn dự án vẫn vượt tuần 18; M-1 khi bật limiter chưa biết."
    },
    {
     "name": "Rủi ro kiểm soát được",
     "score": 15,
-    "reason": "Mọi option khuyến nghị có công tắc + rollback; ba hành vi mới của D6 đã được Owner chấp nhận; checkpoint T-27 kiểm soát rủi ro lịch; chưa có mã nên chưa chạy rollback thật."
+    "reason": "Mọi option khuyến nghị có công tắc cấu hình và rollback ≤ 5 phút, không dữ liệu không đảo ngược ở M2; chế độ suy giảm và failover chưa chạy thật."
    }
   ],
   "caps_applied": [
    {
-    "rule": "§4: tổng không cao hơn mục thấp nhất trên đường chính (M1: D3 đếm token 76%, chưa spike)",
+    "rule": "§4: tổng không cao hơn mục thấp nhất trên đường chính (M2: D21/A và T-33 76%, chưa chạy thật chế độ suy giảm/failover)",
     "cap": 76
    }
   ],
-  "reason": "Không còn câu hỏi mở; Q1–Q6 đã được Owner trả lời. D6 lên 80% sau khi Owner xác nhận Q2–Q4. Điểm cuối vẫn 76% theo §4 vì D3 (đếm token thuần Go, chưa spike) nằm trên đường M1; spike 2 h ở T-06 là cách rẻ nhất để nâng. Trần 'công tắc/rollback chưa chạy thật' không áp vì chưa có hệ thống; việc chứng minh nằm trong done_when từng task.",
+  "reason": "Trần cũ do D3 (76%) được gỡ vì tokenizer đã khớp tuyệt đối 107 prompt (README). Điểm cuối 76% theo §4 vì D21/T-33 nằm trên đường tới cổng M2. Trần 'lệch kế hoạch đã duyệt chưa được người dùng xác nhận' không áp: Owner đã quyết REF-3 trong phiên, nhưng REF-3 phải được duyệt ở CỔNG 2. Trần 'công tắc/rollback chưa chạy thật' không áp vì đây là bước lập kế hoạch; diễn tập rollback nằm trong done_when của T-16, T-33. Q7–Q10 không chặn.",
   "to_reach_threshold": ""
  },
  "questions": [
@@ -7256,6 +10459,90 @@
    ],
    "blocking": false,
    "answered": "Owner (Tuấn) trả lời trực tiếp trong phiên 2026-11-28: Hoãn. Quyết định sau cổng số đo M3, dựa trên số giờ thật đã dùng cho M1–M3. Tới lúc đó giữ thứ tự đã duyệt và rollback đã duyệt (bỏ M4, M6 chỉ còn kind + pipeline). Checkpoint T-27 ở cổng M3."
+  },
+  {
+   "id": "Q7",
+   "text": "Header x-quota-used-tokens trên một response thành công sẽ là số token đã dùng trong kỳ TRƯỚC request này (chụp lúc giữ chỗ), giống nhau cho stream và không stream (vì header stream gửi trước khi biết token). Request tiếp theo mới thấy token của request này. Bạn đồng ý không?",
+   "ask": "Owner (PO)",
+   "affects": [
+    "D19",
+    "T-29",
+    "AC-44",
+    "AC-45"
+   ],
+   "if_answers": [
+    {
+     "answer": "Đồng ý",
+     "effect": "Giữ D19/A, độ tự tin giữ 78%."
+    },
+    {
+     "answer": "Muốn non-stream tính cả request này",
+     "effect": "T-29 thêm nhánh header sau settle cho non-stream (+1 h AI); stream vẫn là số trước; D19 giữ A, ghi khác biệt vào README."
+    }
+   ],
+   "blocking": false
+  },
+  {
+   "id": "Q8",
+   "text": "Khi mất hẳn Redis, gateway vẫn phục vụ với giới hạn cục bộ; token dùng trong lúc đó KHÔNG được cộng lại vào bộ đếm quota khi Redis chạy lại (tới M3 job đối soát từ ledger mới bắt được). Nghĩa là sau một sự cố dài, tenant có thể dùng quá 110% hạn mức trong kỳ đó. Bạn chấp nhận cho M2 không?",
+   "ask": "Owner (PO)",
+   "affects": [
+    "D21",
+    "T-33"
+   ],
+   "if_answers": [
+    {
+     "answer": "Chấp nhận",
+     "effect": "Giữ D21/A, độ tự tin 76%."
+    },
+    {
+     "answer": "Không, cần cộng bù ngay ở M2",
+     "effect": "Đổi sang D21/B: T-33 thêm 3–4 h công Owner (script ghi bù idempotent); độ tự tin D21 76 → 72%."
+    }
+   ],
+   "blocking": false
+  },
+  {
+   "id": "Q9",
+   "text": "Tạo ADR cho D23 (vòng đời API key: nhiều hash, nạp lại nóng, key 192 bit) và D24 (Redis ACL + secret sinh trong volume) không? ADR 0003 (D18–D20) và 0004 (D21–D22) đã nằm trong T-16/T-33 theo quy tắc Q1.",
+   "ask": "Owner",
+   "affects": [
+    "D23",
+    "D24",
+    "T-28",
+    "T-30"
+   ],
+   "if_answers": [
+    {
+     "answer": "Có",
+     "effect": "Thêm vào done_when T-28/T-30: AI soạn khung ADR 0005 (bảo mật key + Redis), Owner viết nội dung (+1 h Owner)."
+    },
+    {
+     "answer": "Không",
+     "effect": "Ghi quyết định vào docs/runbook.md và README; không đổi độ tự tin."
+    }
+   ],
+   "blocking": false
+  },
+  {
+   "id": "Q10",
+   "text": "Khi từ chối vì giữ chỗ vượt phần còn lại (429 quota_reservation_exceeded), body sẽ có error.remaining_tokens = N (nằm trong object error kiểu OpenAI) và message tiếng Anh, ví dụ 'only 5000 tokens remain in this period; lower max_tokens'. AC-10 ghi câu tiếng Việt 'còn 5.000 token, hãy giảm max_tokens'. Giữ tiếng Anh như các mã lỗi khác hay phải đúng chữ tiếng Việt?",
+   "ask": "Owner (PO)",
+   "affects": [
+    "T-29",
+    "AC-10"
+   ],
+   "if_answers": [
+    {
+     "answer": "Tiếng Anh, cùng ý (số còn lại + giảm max_tokens)",
+     "effect": "Giữ T-29; qc kiểm theo ý và số, không theo chữ."
+    },
+    {
+     "answer": "Đúng chữ tiếng Việt",
+     "effect": "T-29 đổi message cho mã này (+0,5 h); không đổi quyết định."
+    }
+   ],
+   "blocking": false
   }
  ],
  "loop_history": [
@@ -7277,6 +10564,13 @@
    "round": 3,
    "trigger": "Owner (Tuấn) trả lời Q1–Q6 trực tiếp trong phiên 2026-11-28 (điều phối chuyển lại).",
    "change": "Q1: thêm docs/adr ở T-01; ADR vào done_when của T-05, T-07, T-08, T-13, T-16, T-17, T-18, T-19, T-23, T-24 (D2, D4, D6, D7, D8, D11, D12, D14, D15 và mọi task OWNER CORE). Q2, Q3: giữ D6/A (76 → 80); ghi REF-1 (AC-52 ≤ 5 s, 3 replica) và REF-2 (AC-47 ca e) ở owner_confirmed_refinements, không sửa po-decision; trình bày ở CỔNG 2, gộp ở lần duyệt lại CỔNG 1 kế tiếp. Q4: giữ ghi 'rejected' best-effort + metric đếm số bị bỏ. Q5: us-east-1 cho D11/T-24. Q6: hoãn; thêm checkpoint T-27 ở cổng M3, T-21 phụ thuộc T-27. Điểm tổng giữ 76 (trần §4 do D3). Verdict giữ CONDITIONAL: hai tinh chỉnh AC chờ gộp qua CỔNG 1 và chưa có máy macOS cho AC-27.",
+   "confidence_before": 76,
+   "confidence_after": 76
+  },
+  {
+   "round": 4,
+   "trigger": "Owner (Tuấn) yêu cầu 2026-12-01: chạy lại tl-decision để chia nhỏ M2 trước khi code; T-14 hoãn vì lần đo M-1 không hợp lệ (máy nhiễu); giữ phân vai. Điều kiện security-scan v1 cho vòng re-plan M2 (S-4, S-9).",
+   "change": "Thêm D18–D25 (cổng Impact loại D20/C, D21/C, D22/B, D22/C, D23/C, D24/C — mỗi quyết định còn option khác qua cổng nên không trả về PO). Thay T-15/T-16 mức mốc bằng 9 task chi tiết (T-15 và T-16 thu hẹp phạm vi; mới T-28..T-34). T-14 thêm vệ sinh máy đo và luật loại lần chạy. T-17 phụ thuộc T-34. Ghi REF-3 (ngoại lệ BR-1). Làm mới project_context và current_state theo mã M1. S-4 → D24/A trong T-30; S-9 → D23/A trong T-28. Gỡ trần D3. Thêm Q7–Q10 (không chặn). Tăng meta.version 2 → 3; cần security-scan và duyệt lại CỔNG 2.",
    "confidence_before": 76,
    "confidence_after": 76
   }
@@ -7301,6 +10595,16 @@
    "refinement": "Thêm ca (e): Given request R ở crashed_in_flight có Idempotency-Key K và một retry cùng K đang chạy (đã claim key, chưa ghi event); When operator chạy reconcile --backfill R --tokens N; Then lệnh từ chối với lý do 'key in progress', exit code khác 0, không tạo event outbox hay giao dịch ledger nào. Sau khi retry hoàn tất, ledger có đúng 1 giao dịch cho K theo token thật của retry, và chạy lại backfill khi đó trả 'already billed'.",
    "test_impact": "T-17 viết test ca (e); T-18 done_when gồm AC-47 (a)–(e).",
    "status": "Đã được Owner xác nhận; chưa gộp vào po-decision.json (file đã duyệt ở CỔNG 1 không được sửa vì sẽ làm vỡ cổng). Trình bày ở CỔNG 2; gộp vào po-decision ở lần duyệt lại CỔNG 1 kế tiếp (checkpoint T-27 ở cổng M3). qc-scan dùng bản tinh chỉnh này làm tiêu chí pass/fail."
+  },
+  {
+   "id": "REF-3",
+   "ac": "BR-1 (cổng số đo giữa module)",
+   "source": "Quyết định của Owner trong phiên 2026-12-01",
+   "confirmed_by": "Owner (Tuấn), trong phiên 2026-12-01 (điều phối chuyển lại)",
+   "approved_text_unchanged": "po-decision BR-1: module sau chỉ bắt đầu khi README đã có số đo và cách đo của module trước.",
+   "refinement": "Ngoại lệ cho M1 → M2: lần đo M-1 ngày 2026-12-01 không hợp lệ (máy chạy chung k6 + gateway + mock và ngủ giữa vòng). Được bắt đầu mã M2 (T-15..T-33) trước khi có số M-1; T-14 đo lại trên máy sạch, chạy song song, với limiter_impl = noop nếu mã M2 đã merge. Cổng M2 (T-34) không được ký khi T-14 chưa ký. Các cổng sau giữ nguyên BR-1.",
+   "test_impact": "T-14 thêm bước vệ sinh máy đo và luật loại lần chạy; T-34 phụ thuộc T-14; T-15 không còn phụ thuộc T-14.",
+   "status": "Owner đã quyết; cần duyệt ở CỔNG 2 (lần duyệt lại kế hoạch này) vì lệch BR-1 đã duyệt ở CỔNG 1; gộp vào po-decision ở lần duyệt lại CỔNG 1 kế tiếp (checkpoint T-27)."
   }
  ]
 }
