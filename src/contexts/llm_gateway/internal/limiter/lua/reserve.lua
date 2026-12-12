@@ -17,7 +17,7 @@
 --   {-2, retry_after_ms }   the tokens-per-minute bucket is empty
 
 
-local qKey, rKey, tKey = KEYS[1], KEYS[2], KEYS[3]
+local qkey, rkey, tkey = KEYS[1], KEYS[2], KEYS[3]
 local now = tonumber(ARGV[1])
 local tokens = tonumber(ARGV[2])
 local hard_cap = tonumber(ARGV[3])
@@ -27,18 +27,18 @@ local keep = tonumber(ARGV[6])
 local tpm = tonumber(ARGV[7])
 
 -- 1. Drop holds of requests that died without settling (at most 64 per call)
-local stale = redis.call("ZRANGEBYSCORE",    rKey, "-inf", now, "LIMIT", 0, 64)  -- đúng
+local stale = redis.call("ZRANGEBYSCORE",    rkey, "-inf", now, "LIMIT", 0, 64)  -- đúng
 
 for _, m in ipairs(stale) do 
     local t = tonumber(m:match(":(%d+)$"))
     if t then 
-        redis.call("HINCRBY", qKey, "reserved", -t)
+        redis.call("HINCRBY", qkey, "reserved", -t)
     end
-    redis.call("ZREM", rKey, m)
+    redis.call("ZREM", rkey, m)
 end
 
 -- 2. Quota position for this period
-local q = redis.call("HMGET", qKey, "used", "reserved")
+local q = redis.call("HMGET", qkey, "used", "reserved")
 local used = tonumber(q[1]) or 0
 local reserved = tonumber(q[2]) or 0
 if reserved < 0 then reserved = 0 end 

@@ -41,6 +41,6 @@ end
 
 redis.call("HSET", key, "rps_milli", level, "rps_ts", now)
 
-redis.call("PEXPIRE", key, 2*math.floor(cap + rate -1)/ rate)
+redis.call("PEXPIRE", key, 2 * math.floor((cap + rate - 1) / rate))
 
 return {allowed, retry, level}
